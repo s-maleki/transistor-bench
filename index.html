@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Common-emitter bench</title>
-  <meta name="description" content="Interactive common-emitter bench. Sweep base, collector, and emitter resistors on NPN and PNP stages and watch the Q-point, load line, and collector waveform." />
+  <meta name="description" content="Interactive common-emitter bench. Sweep bias resistors and a collector-to-base feedback resistor on NPN and PNP stages and watch the Q-point, load line, and collector waveform." />
   <meta property="og:title" content="Common-emitter bench" />
-  <meta property="og:description" content="Sweep Rb, Rc, and Re. See bias, load line, and the inverted collector wave for NPN and PNP." />
+  <meta property="og:description" content="Sweep Rb, Rc, Re, and collector-to-base Rf. See bias, load line, and the inverted collector wave for NPN and PNP." />
   <meta property="og:type" content="website" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6.2' fill='none' stroke='%231c1914' stroke-width='1.2'/%3E%3Cpath d='M2.5 8h3.2M5.6 5.2 L8.2 3.2M5.6 10.8 L8.2 12.8' fill='none' stroke='%231c1914' stroke-width='1.2' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -20,7 +20,7 @@
   <header class="top">
     <div class="top-copy">
       <h1>Common-emitter bench</h1>
-      <p>Sweep the base, collector, and emitter resistors. The Q-point, load line, and collector wave follow, for NPN and PNP.</p>
+      <p>Sweep the base, collector, emitter, and collector-to-base feedback resistors. The Q-point, load line, and collector wave follow, for NPN and PNP.</p>
     </div>
     <div class="top-controls">
       <fieldset>
@@ -106,6 +106,16 @@
         <p class="note" id="note-re"></p>
       </div>
 
+      <div class="res" data-res="rf" id="wrap-rf">
+        <div class="res-top">
+          <label for="slider-rf">Feedback <span class="desig">Rf</span></label>
+          <input id="field-rf" class="ohm" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Feedback resistor" data-testid="input-rf" />
+        </div>
+        <input id="slider-rf" type="range" min="0" max="1000" step="1" data-testid="slider-rf" />
+        <div class="scale"><span>1 kΩ</span><span>open</span></div>
+        <p class="note" id="note-rf"></p>
+      </div>
+
       <p class="formula" id="formula" data-testid="text-formula"></p>
       <div class="row-actions">
         <button type="button" id="swap" class="text-btn" hidden data-testid="button-swap">Swap R1 and R2</button>
@@ -117,6 +127,7 @@
         <h2 id="scope-title">Collector wave</h2>
         <p class="caption" id="scope-caption"></p>
       </div>
+      <p class="compare" id="compare" data-testid="text-feedback"></p>
       <div class="bezel">
         <div class="plot scope-plot">
           <canvas id="scope" data-testid="canvas-scope" aria-hidden="true"></canvas>
@@ -138,6 +149,7 @@
         <li><span class="swatch ac"></span> AC load</li>
         <li><span class="swatch q"></span> Q-point</li>
         <li><span class="swatch half"></span> Q at β/2</li>
+        <li id="legend-open" hidden><span class="swatch open-rf"></span> Rf open</li>
       </ul>
     </section>
 
@@ -201,7 +213,7 @@
   </main>
 
   <footer class="model">
-    <p>Silicon, 25 °C, Is = 10 fA, VT = 25.85 mV, constant β, no Early effect and no capacitance. Coupling and bypass capacitors are ideal at the displayed 1 kHz. The coupling capacitor holds the quiescent base voltage, so overdrive does not walk the bias point. Saturation clamps the device at 0.2 V, with VBE still set by the exponential of the clamped collector current. No external load: Rc is the load. Fixed bias is its own dual. Divider bias is not, unless R1 and R2 are swapped.</p>
+    <p>Silicon, 25 °C, Is = 10 fA, VT = 25.85 mV, constant β, no Early effect and no capacitance. Coupling and bypass capacitors are ideal at the displayed 1 kHz. The coupling capacitor holds the quiescent base voltage, so overdrive does not walk the bias point. Saturation clamps the device at 0.2 V, with VBE still set by the exponential of the clamped collector current. Rf, unless it is open, connects the collector to the base and is in both the bias and the 1 kHz path: it loads the collector and feeds part of the collector voltage back to the base. No external load: Rc is the load. Fixed bias is its own dual. Divider bias is not, unless R1 and R2 are swapped.</p>
   </footer>
   <div class="sr-only" id="live" aria-live="polite"></div>
   <script type="module" src="app.js"></script>

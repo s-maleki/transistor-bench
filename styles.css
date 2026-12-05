@@ -248,6 +248,11 @@ h2 {
   stroke-width: 2;
 }
 .part.is-hot text { fill: var(--color-copper); }
+.part.is-open rect {
+  fill: transparent;
+  stroke-dasharray: 3 2;
+}
+.part.is-open text { fill: var(--color-text-muted); }
 .wire { stroke: var(--color-text); stroke-width: 1.5; fill: none; }
 .node { fill: var(--color-text); }
 .ground line { stroke: var(--color-text); stroke-width: 1.5; }
@@ -426,6 +431,22 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 50%;
   background: transparent;
   border: 1.5px solid var(--color-steel);
+}
+.swatch.open-rf {
+  width: 18px;
+  height: 0;
+  background: transparent;
+  border-top: 2px dashed #6b6258;
+}
+
+.compare {
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--color-text);
+  background: var(--color-copper-soft);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
 }
 
 .meters {
