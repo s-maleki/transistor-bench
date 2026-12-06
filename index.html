@@ -17,6 +17,85 @@
 </head>
 <body>
   <a class="skip" href="#resistors">Skip to resistors</a>
+  <div class="shell">
+  <div class="drawer" id="resistor-drawer">
+    <div class="drawer-sheet" id="resistor-sheet" inert>
+      <section class="panel" id="resistors" tabindex="-1" aria-labelledby="resistor-title">
+        <div class="panel-head">
+          <h2 id="resistor-title">Resistors</h2>
+          <p class="status" id="status" data-testid="text-region"></p>
+        </div>
+        <p class="drawer-note" id="drawer-hint">The menu hides when the pointer leaves. Click Resistors to keep it open.</p>
+
+        <div class="res" data-res="rb" id="wrap-rb">
+          <div class="res-top">
+            <label for="slider-rb">Base <span class="desig">Rb</span></label>
+            <input id="field-rb" class="ohm" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Base resistor" data-testid="input-rb" />
+          </div>
+          <input id="slider-rb" type="range" min="0" max="1000" step="1" aria-valuemin="1000" aria-valuemax="20000000" data-testid="slider-rb" />
+          <div class="scale"><span>1 kΩ</span><span>20 MΩ</span></div>
+          <p class="note" id="note-rb"></p>
+        </div>
+
+        <div class="res" data-res="r1" id="wrap-r1" hidden>
+          <div class="res-top">
+            <label for="slider-r1">Divider top <span class="desig">R1</span></label>
+            <input id="field-r1" class="ohm" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Divider top resistor" data-testid="input-r1" />
+          </div>
+          <input id="slider-r1" type="range" min="0" max="1000" step="1" data-testid="slider-r1" />
+          <div class="scale"><span>1 kΩ</span><span>470 kΩ</span></div>
+          <p class="note" id="note-r1"></p>
+        </div>
+
+        <div class="res" data-res="r2" id="wrap-r2" hidden>
+          <div class="res-top">
+            <label for="slider-r2">Divider bottom <span class="desig">R2</span></label>
+            <input id="field-r2" class="ohm" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Divider bottom resistor" data-testid="input-r2" />
+          </div>
+          <input id="slider-r2" type="range" min="0" max="1000" step="1" data-testid="slider-r2" />
+          <div class="scale"><span>470 Ω</span><span>220 kΩ</span></div>
+          <p class="note" id="note-r2"></p>
+        </div>
+
+        <div class="res" data-res="rc" id="wrap-rc">
+          <div class="res-top">
+            <label for="slider-rc">Collector <span class="desig">Rc</span></label>
+            <input id="field-rc" class="ohm" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Collector resistor" data-testid="input-rc" />
+          </div>
+          <input id="slider-rc" type="range" min="0" max="1000" step="1" data-testid="slider-rc" />
+          <div class="scale"><span>100 Ω</span><span>47 kΩ</span></div>
+          <p class="note" id="note-rc"></p>
+        </div>
+
+        <div class="res" data-res="re" id="wrap-re">
+          <div class="res-top">
+            <label for="slider-re">Emitter <span class="desig">Re</span></label>
+            <input id="field-re" class="ohm" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Emitter resistor" data-testid="input-re" />
+          </div>
+          <input id="slider-re" type="range" min="0" max="1000" step="1" data-testid="slider-re" />
+          <div class="scale"><span>0 Ω</span><span>10 kΩ</span></div>
+          <p class="note" id="note-re"></p>
+        </div>
+
+        <div class="res" data-res="rf" id="wrap-rf">
+          <div class="res-top">
+            <label for="slider-rf">Feedback <span class="desig">Rf</span></label>
+            <input id="field-rf" class="ohm" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Feedback resistor" data-testid="input-rf" />
+          </div>
+          <input id="slider-rf" type="range" min="0" max="1000" step="1" data-testid="slider-rf" />
+          <div class="scale"><span>1 kΩ</span><span>open</span></div>
+          <p class="note" id="note-rf"></p>
+        </div>
+
+        <p class="formula" id="formula" data-testid="text-formula"></p>
+        <div class="row-actions">
+          <button type="button" id="swap" class="text-btn" hidden data-testid="button-swap">Swap R1 and R2</button>
+        </div>
+      </section>
+    </div>
+    <button type="button" class="drawer-tab" id="drawer-toggle" aria-controls="resistor-sheet" aria-expanded="false" aria-pressed="false" data-testid="button-resistors">Resistors</button>
+  </div>
+  <div class="stage" id="stage">
   <header class="top">
     <div class="top-copy">
       <h1>Common-emitter bench</h1>
@@ -48,78 +127,6 @@
       </div>
       <div class="sheet" id="schematic" data-testid="schematic"></div>
       <p class="caption" id="schematic-caption"></p>
-    </section>
-
-    <section class="panel" id="resistors" aria-labelledby="resistor-title">
-      <div class="panel-head">
-        <h2 id="resistor-title">Resistors</h2>
-        <p class="status" id="status" data-testid="text-region"></p>
-      </div>
-
-      <div class="res" data-res="rb" id="wrap-rb">
-        <div class="res-top">
-          <label for="slider-rb">Base <span class="desig">Rb</span></label>
-          <input id="field-rb" class="ohm" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Base resistor" data-testid="input-rb" />
-        </div>
-        <input id="slider-rb" type="range" min="0" max="1000" step="1" aria-valuemin="1000" aria-valuemax="20000000" data-testid="slider-rb" />
-        <div class="scale"><span>1 kΩ</span><span>20 MΩ</span></div>
-        <p class="note" id="note-rb"></p>
-      </div>
-
-      <div class="res" data-res="r1" id="wrap-r1" hidden>
-        <div class="res-top">
-          <label for="slider-r1">Divider top <span class="desig">R1</span></label>
-          <input id="field-r1" class="ohm" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Divider top resistor" data-testid="input-r1" />
-        </div>
-        <input id="slider-r1" type="range" min="0" max="1000" step="1" data-testid="slider-r1" />
-        <div class="scale"><span>1 kΩ</span><span>470 kΩ</span></div>
-        <p class="note" id="note-r1"></p>
-      </div>
-
-      <div class="res" data-res="r2" id="wrap-r2" hidden>
-        <div class="res-top">
-          <label for="slider-r2">Divider bottom <span class="desig">R2</span></label>
-          <input id="field-r2" class="ohm" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Divider bottom resistor" data-testid="input-r2" />
-        </div>
-        <input id="slider-r2" type="range" min="0" max="1000" step="1" data-testid="slider-r2" />
-        <div class="scale"><span>470 Ω</span><span>220 kΩ</span></div>
-        <p class="note" id="note-r2"></p>
-      </div>
-
-      <div class="res" data-res="rc" id="wrap-rc">
-        <div class="res-top">
-          <label for="slider-rc">Collector <span class="desig">Rc</span></label>
-          <input id="field-rc" class="ohm" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Collector resistor" data-testid="input-rc" />
-        </div>
-        <input id="slider-rc" type="range" min="0" max="1000" step="1" data-testid="slider-rc" />
-        <div class="scale"><span>100 Ω</span><span>47 kΩ</span></div>
-        <p class="note" id="note-rc"></p>
-      </div>
-
-      <div class="res" data-res="re" id="wrap-re">
-        <div class="res-top">
-          <label for="slider-re">Emitter <span class="desig">Re</span></label>
-          <input id="field-re" class="ohm" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Emitter resistor" data-testid="input-re" />
-        </div>
-        <input id="slider-re" type="range" min="0" max="1000" step="1" data-testid="slider-re" />
-        <div class="scale"><span>0 Ω</span><span>10 kΩ</span></div>
-        <p class="note" id="note-re"></p>
-      </div>
-
-      <div class="res" data-res="rf" id="wrap-rf">
-        <div class="res-top">
-          <label for="slider-rf">Feedback <span class="desig">Rf</span></label>
-          <input id="field-rf" class="ohm" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Feedback resistor" data-testid="input-rf" />
-        </div>
-        <input id="slider-rf" type="range" min="0" max="1000" step="1" data-testid="slider-rf" />
-        <div class="scale"><span>1 kΩ</span><span>open</span></div>
-        <p class="note" id="note-rf"></p>
-      </div>
-
-      <p class="formula" id="formula" data-testid="text-formula"></p>
-      <div class="row-actions">
-        <button type="button" id="swap" class="text-btn" hidden data-testid="button-swap">Swap R1 and R2</button>
-      </div>
     </section>
 
     <section class="panel plot-panel" id="scope-panel" aria-labelledby="scope-title">
@@ -215,6 +222,8 @@
   <footer class="model">
     <p>Silicon, 25 °C, Is = 10 fA, VT = 25.85 mV, constant β, no Early effect and no capacitance. Coupling and bypass capacitors are ideal at the displayed 1 kHz. The coupling capacitor holds the quiescent base voltage, so overdrive does not walk the bias point. Saturation clamps the device at 0.2 V, with VBE still set by the exponential of the clamped collector current. Rf, unless it is open, connects the collector to the base and is in both the bias and the 1 kHz path: it loads the collector and feeds part of the collector voltage back to the base. No external load: Rc is the load. Fixed bias is its own dual. Divider bias is not, unless R1 and R2 are swapped.</p>
   </footer>
+  </div>
+  </div>
   <div class="sr-only" id="live" aria-live="polite"></div>
   <script type="module" src="app.js"></script>
 <script data-pplx-inline-edit>
