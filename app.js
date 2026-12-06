@@ -1,4 +1,4 @@
-import { VT, analyze } from "./sim.js";
+import { VT, analyze, smallSignal } from "./sim.js";
 
 const RANGES = {
   rb: [1e3, 20e6],
@@ -8,6 +8,10 @@ const RANGES = {
   rs: [50, 100e3],
   vin: [0.001, 1],
 };
+
+const RF_MIN = 1e3;
+const RF_MAX = 4.7e6;
+const RF_DEMO = 47e3;
 
 const state = {
   polarity: "npn",
@@ -19,6 +23,7 @@ const state = {
   r2: 10e3,
   rc: 4700,
   re: 470,
+  rf: RF_DEMO,
   rs: 1000,
   vin: 0.01,
   bypass: false,
@@ -52,6 +57,18 @@ function reToPos(re) {
   if (re < 5) return 0;
   return Math.round(28 + logPos(clamp(re, 10, 10000), 10, 10000) / 1000 * 972);
 }
+function rfFromPos(pos) {
+  if (pos > 972) return Infinity;
+  return posLog(pos / 972 * 1000, RF_MIN, RF_MAX);
+}
+function rfToPos(rf) {
+  if (!Number.isFinite(rf)) return 1000;
+  return Math.round(Math.min(972, logPos(clamp(rf, RF_MIN, RF_MAX), RF_MIN, RF_MAX) / 1000 * 972));
+}
+function isOpenToken(s) {
+  const t = String(s).trim().toLowerCase();
+  return t === "open" || t === "inf" || t === "infinity" || t === "∞" || t === "infinite";
+}
 
 function sig(n, figs = 3) {
   if (!Number.isFinite(n)) return "—";
@@ -76,7 +93,10 @@ function fmtEng(v, unit, figs = 3) {
   }
   return `${sign}${sig(a / scale, figs)} ${pre}${unit}`;
 }
-function fmtOhms(r) { return r < 0.5 ? "0 Ω" : fmtEng(r, "Ω"); }
+function fmtOhms(r) {
+  if (!Number.isFinite(r)) return "open";
+  return r < 0.5 ? "0 Ω" : fmtEng(r, "Ω");
+}
 function fmtV(v) {
   if (!Number.isFinite(v)) return "—";
   const a = Math.abs(v);
@@ -92,6 +112,7 @@ function fmtAv(v) {
   return sign + body;
 }
 function typable(r) {
+  if (!Number.isFinite(r)) return "open";
   if (r < 0.5) return "0";
   if (r >= 1e6) return `${sig(r / 1e6, 3)}M`;
   if (r >= 1e3) return `${sig(r / 1e3, 3)}k`;
@@ -118,7 +139,7 @@ function parseOhms(s) {
 
 function applyPreset(id) {
   const s = state;
-  const common = { vcc: 12, beta: 100, rs: 1000 };
+  const common = { vcc: 12, beta: 100, rs: 1000, rf: RF_DEMO };
   if (id === "centered") {
     Object.assign(s, common, s.bias === "fixed"
       ? { rb: 1e6, rc: 4700, re: 470, vin: 0.01, bypass: false }
@@ -186,6 +207,7 @@ function bindEvents() {
   bindLog("rs", "out-rs");
   bindLog("vin", "out-vin");
   bindRe();
+  bindRf();
 
   $("slider-vcc").addEventListener("input", () => {
     state.vcc = Number($("slider-vcc").value);
@@ -241,11 +263,34 @@ function bindRe() {
   field.addEventListener("keydown", (e) => { if (e.key === "Enter") field.blur(); });
 }
 
+function bindRf() {
+  const slider = $("slider-rf");
+  const field = $("field-rf");
+  slider.addEventListener("input", () => {
+    state.rf = rfFromPos(Number(slider.value));
+    state.preset = null;
+    if (document.activeElement !== field) field.value = fmtOhms(state.rf);
+    render();
+  });
+  field.addEventListener("focus", () => { field.value = typable(state.rf); field.select(); });
+  field.addEventListener("blur", () => commitField("rf"));
+  field.addEventListener("change", () => commitField("rf"));
+  field.addEventListener("keydown", (e) => { if (e.key === "Enter") field.blur(); });
+}
+
 function commitField(key) {
   const field = $(`field-${key}`);
+  if (key === "rf" && isOpenToken(field.value)) {
+    state.rf = Infinity;
+    state.preset = null;
+    field.value = "open";
+    render();
+    return;
+  }
   const n = parseOhms(field.value);
   if (n == null) { field.value = fmtOhms(state[key]); return; }
   if (key === "re") state.re = clamp(n, 0, 10000);
+  else if (key === "rf") state.rf = n > RF_MAX ? Infinity : clamp(n, RF_MIN, RF_MAX);
   else {
     const [min, max] = RANGES[key];
     state[key] = clamp(n, min, max);
@@ -297,7 +342,8 @@ function syncControls() {
   $("slider-rs").value = String(logPos(state.rs, ...RANGES.rs));
   $("slider-vin").value = String(logPos(state.vin, ...RANGES.vin));
   $("slider-re").value = String(reToPos(state.re));
-  for (const key of ["rb", "r1", "r2", "rc", "re"]) {
+  $("slider-rf").value = String(rfToPos(state.rf));
+  for (const key of ["rb", "r1", "r2", "rc", "re", "rf"]) {
     const field = $(`field-${key}`);
     if (document.activeElement !== field) field.value = fmtOhms(state[key]);
   }
@@ -307,6 +353,7 @@ function syncControls() {
   $("slider-rb").setAttribute("aria-valuetext", fmtOhms(state.rb));
   $("slider-rc").setAttribute("aria-valuetext", fmtOhms(state.rc));
   $("slider-re").setAttribute("aria-valuetext", fmtOhms(state.re));
+  $("slider-rf").setAttribute("aria-valuetext", fmtOhms(state.rf));
   $("slider-r1").setAttribute("aria-valuetext", fmtOhms(state.r1));
   $("slider-r2").setAttribute("aria-valuetext", fmtOhms(state.r2));
 }
@@ -345,8 +392,8 @@ function writeCopy(a) {
     ? "NPN. Current enters the base and the collector. Conduction pulls the collector down."
     : "PNP. Current enters the emitter and leaves the base and collector. Conduction lifts the collector. The stage still inverts.";
   $("schematic-caption").textContent = p.bias === "fixed"
-    ? "Single resistor from the rail (NPN) or to ground (PNP). The coupling capacitor keeps Rs out of the bias."
-    : "R1 and R2 set the base. Swap them when you change polarity, or the tap sits on the wrong side of the junction.";
+    ? "Single resistor from the rail (NPN) or to ground (PNP). Rf joins collector to base. The coupling capacitor keeps Rs out of the bias."
+    : "R1 and R2 set the base. Rf joins collector to base. Swap R1 and R2 when you change polarity, or the tap sits on the wrong side of the junction.";
 
   const n = notes(a);
   $("note-rb").textContent = n.base;
@@ -354,10 +401,13 @@ function writeCopy(a) {
   $("note-r2").textContent = n.r2;
   $("note-rc").textContent = n.collector;
   $("note-re").textContent = n.emitter;
+  $("note-rf").textContent = n.feedback;
   $("formula").textContent = n.formula;
   $("stability").textContent = n.stability;
   $("load-caption").textContent = n.load;
-  $("scope-caption").textContent = "Two cycles of the source, and the collector voltage that results. 0 V and the supply stay on the graticule.";
+  $("scope-caption").textContent = n.scopeCaption;
+  $("compare").textContent = n.compare;
+  $("legend-open").hidden = !a.open;
   $("scope-meta").textContent = n.scope;
 
   const rows = [
@@ -371,6 +421,7 @@ function writeCopy(a) {
     ["VE", fmtV(q.ve)],
     [dev, fmtV(q.vce)],
     ["Av source", ac.valid ? fmtAv(ac.avSource) : "0"],
+    ["Av open", openGain(a)],
     ["Av base", ac.valid ? fmtAv(ac.avBase) : "0"],
     ["Zin", fmtOhms(ac.zin)],
     ["re′", ac.valid ? fmtOhms(ac.rePrime) : "—"],
@@ -408,6 +459,7 @@ function regionDetail(a) {
 function notes(a) {
   const { p, q, ac, sens, qHalf, clipped } = a;
   const npn = p.polarity === "npn";
+  const rfOpen = !Number.isFinite(p.rf);
   const term = p.rb / (p.beta + 1);
   const base = npn
     ? `Feeds the base from the rail. Ib is ${fmtA(q.ib)}. Rb/(β+1) is ${fmtOhms(term)}, ${term > p.re ? "larger than Re, so Ic still tracks β." : "smaller than Re, so the emitter resistor is holding Ie."}`
@@ -419,7 +471,10 @@ function notes(a) {
     ? "Raising R2 raises the tap, increases VBE room, and walks Ic up the load line."
     : "Raising R2 raises the tap toward the emitter rail, reduces VEB, and walks Ic down.";
   const drop = npn ? p.vcc - q.vc : q.vc;
-  let collector = `Drops ${fmtV(Math.abs(p.rc * q.ic))} here, so the collector sits at ${fmtV(q.vc)}. `;
+  const iRc = npn ? (p.vcc - q.vc) / p.rc : q.vc / p.rc;
+  let collector = rfOpen
+    ? `Drops ${fmtV(Math.abs(p.rc * q.ic))} here, so the collector sits at ${fmtV(q.vc)}. `
+    : `Rc carries ${fmtA(iRc)}, Ic plus the current in Rf, and the collector sits at ${fmtV(q.vc)}. `;
   if (ac.valid) {
     collector += `Gain from the source is ${fmtAv(ac.avSource)}. `;
     collector += npn
@@ -427,45 +482,110 @@ function notes(a) {
       : "More Rc means more gain and less room before the collector rises into saturation.";
   } else if (q.region === "saturated") {
     collector += "The device is already against the 0.2 V clamp, so Rc is setting current, not gain.";
-  } else {
+  } else if (rfOpen) {
     collector += npn ? "With the device off there is no drop, and the collector sits at the supply." : "With the device off the collector sits at ground.";
+  } else {
+    collector += `With the device off, Rf still ties the collector to the base, so the collector sits at ${fmtV(q.vc)}.`;
   }
   const avBypass = q.region === "active" ? -(q.ic / VT) * p.rc : 0;
   let emitter;
   if (p.re < 0.5) {
-    emitter = ac.valid
-      ? `Emitter is grounded. Gain from the base is ${fmtAv(ac.avBase)}, set by Rc/re′. Ie moves almost in proportion to β.`
-      : "Emitter is grounded. There is no degeneration, and this region has no small-signal gain.";
-  } else if (ac.valid) {
+    emitter = !ac.valid
+      ? "Emitter is grounded. There is no degeneration, and this region has no small-signal gain."
+      : rfOpen
+        ? `Emitter is grounded. Gain from the base is ${fmtAv(ac.avBase)}, set by Rc/re′. Ie moves almost in proportion to β.`
+        : `Emitter is grounded. Base gain with this Rf is ${fmtAv(ac.avBase)}. Ie moves almost in proportion to β.`;
+  } else if (ac.valid && rfOpen) {
     emitter = `Re is ${fmtOhms(p.re)} against re′ of ${fmtOhms(ac.rePrime)}. Unbypassed base gain is ${fmtAv(ac.avBase)}. Bypassing Re at this same current would raise it to ${fmtAv(avBypass)}.`;
+  } else if (ac.valid) {
+    const bypassed = smallSignal({ ...p, bypass: true }, q);
+    emitter = `Re is ${fmtOhms(p.re)} against re′ of ${fmtOhms(ac.rePrime)}. Base gain with this Rf is ${fmtAv(ac.avBase)}. With Re bypassed at the same current it would be ${fmtAv(bypassed.avBase)}.`;
   } else {
     emitter = `Re holds the emitter at ${fmtV(q.ve)}. The small-signal gain formula does not apply in ${q.region}.`;
   }
   const pct = q.ic > 1e-6 ? sens * 100 : 0;
-  const stability = q.ic > 1e-6
+  let stability = q.ic > 1e-6
     ? `Halving β to ${Math.round(p.beta / 2)} moves Ic by ${pct >= 0 ? "+" : "−"}${Math.abs(pct).toFixed(0)}%, from ${fmtA(q.ic)} to ${fmtA(qHalf.ic)}. ${Math.abs(pct) < 15 ? "The emitter resistor, or a stiff divider, is doing the holding." : "Bias still tracks β. That is the limit of a single base resistor, unless Re is large compared with Rb/(β+1)."}`
     : "At β and at β/2 the device is essentially off.";
+  if (!rfOpen && q.ic > 1e-6) stability += " Both points include Rf.";
   let formula;
-  if (ac.valid && p.bypass) {
+  if (ac.valid && p.bypass && rfOpen) {
     formula = `Av = −gm Rc = ${fmtAv(ac.avBase)} from the base. Re is bypassed, so it sets Ie and not the gain. re′ = ${fmtOhms(ac.rePrime)}.`;
-  } else if (ac.valid) {
+  } else if (ac.valid && rfOpen) {
     formula = `Av = −β Rc / (rπ + (β+1) Re) = ${fmtAv(ac.avBase)} from the base, ${fmtAv(ac.avSource)} from the source. re′ = ${fmtOhms(ac.rePrime)}.`;
-  } else {
+  } else if (!ac.valid) {
     formula = "Small-signal gain is not defined in cutoff or saturation. The collector wave is the clamp, not a sine.";
+  } else if (p.bypass) {
+    formula = `Av = (1/Rf − gm) / (1/Rc + 1/Rf) = ${fmtAv(ac.avBase)} from the base. Re is bypassed, so it sets Ie and not the gain. re′ = ${fmtOhms(ac.rePrime)}.`;
+  } else {
+    formula = `Av = (1/Rf − gm′) / (1/Rc + 1/Rf) = ${fmtAv(ac.avBase)} from the base, ${fmtAv(ac.avSource)} from the source. gm′ includes Re. re′ = ${fmtOhms(ac.rePrime)}.`;
   }
-  const load = p.bypass
-    ? "Dashed line is the AC load. The bypass cap removes Re at 1 kHz, so the slope is −1/Rc and the swing reaches a rail sooner. Open circle is the Q-point at half β."
-    : "AC and DC load lines coincide: Re is in the signal path, and there is no external load. Open circle is the Q-point if β is halved.";
+  const separate = acSeparate(a);
+  let load;
+  if (rfOpen && p.bypass) {
+    load = "Dashed line is the AC load. The bypass cap removes Re at 1 kHz, so the slope is −1/Rc and the swing reaches a rail sooner. Open circle is the Q-point at half β.";
+  } else if (rfOpen) {
+    load = "AC and DC load lines coincide: Re is in the signal path, and there is no external load. Open circle is the Q-point if β is halved.";
+  } else if (separate) {
+    load = "Copper dash is the AC load with this Rf. Gray dash and gray dot are the same stage with Rf open. Open circle is the Q-point at half β.";
+  } else {
+    load = "Solid line and the copper dot are this Rf. Gray dash and gray dot are the DC load and Q-point with Rf open. Open circle is the Q-point if β is halved.";
+  }
+  const feedback = rfOpen
+    ? "Open. No collector-to-base path, so this is the stage without feedback."
+    : "Collector to base. A smaller Rf moves the Q-point and lowers the closed-loop gain.";
+  const compareInset = a.open && a.swing > 1e-6 && Math.max(a.swing, a.open.swing) < p.vcc * 0.12;
+  const scopeCaption = rfOpen
+    ? "Two cycles of the source, and the collector voltage that results. 0 V and the supply stay on the graticule."
+    : compareInset
+      ? "Solid trace is this Rf. Dashed trace is Rf open. The inset compares those swings with the quiescent voltage removed."
+      : "Solid trace is this Rf. Dashed trace is the same stage with Rf open. 0 V and the supply stay on the graticule.";
+  const compare = feedbackSentence(a);
   const clip = clipped > 0.02 ? ` Clipping on ${Math.round(clipped * 100)}% of the cycle.` : "";
   const swing = a.vcMax - a.vcMin;
-  const zoom = swing > 1e-6 && swing < p.vcc * 0.12 ? " Inset expands that swing." : "";
+  const zoom = compareInset
+    ? " Inset compares the AC swing."
+    : swing > 1e-6 && swing < p.vcc * 0.12 ? " Inset expands that swing." : "";
   const scope = `Source ${fmtV(p.vin)} peak through ${fmtOhms(p.rs)}. Collector ${fmtV(a.vcMin)} to ${fmtV(a.vcMax)}.${clip}${zoom}`;
-  return { base, r1, r2, collector, emitter, formula, stability, load, scope, drop };
+  return { base, r1, r2, collector, emitter, feedback, formula, stability, load, scope, scopeCaption, compare, drop };
+}
+
+function openGain(a) {
+  const ac = a.open ? a.open.ac : a.ac;
+  return ac.valid ? fmtAv(ac.avSource) : "0";
+}
+
+function acSeparate(a) {
+  const { p, q, ac } = a;
+  if (q.region !== "active" || !ac.valid || !Number.isFinite(ac.dicDvce)) return false;
+  if (!(q.vIntercept > 0)) return Boolean(p.bypass);
+  const dc = -q.intercept / q.vIntercept;
+  const rel = Math.abs(ac.dicDvce - dc) / Math.max(Math.abs(dc), 1e-12);
+  return Boolean(p.bypass) || rel > 0.02;
+}
+
+function feedbackSentence(a) {
+  const rf = a.p.rf;
+  const here = a.ac.valid ? a.ac.avSource : 0;
+  const openAc = a.open ? a.open.ac : a.ac;
+  const openG = openAc.valid ? openAc.avSource : 0;
+  const swingHere = a.swing;
+  const swingOpen = a.open ? a.open.swing : a.swing;
+  if (!Number.isFinite(rf)) {
+    return `Rf is open. Source gain is ${fmtAv(here)} and the collector swing is ${fmtV(swingHere)}, the same as this stage with no collector-to-base feedback.`;
+  }
+  let ratio = "";
+  if (a.ac.valid && openAc.valid && openG < 0 && here <= 0) {
+    ratio = ` That is ${Math.round((here / openG) * 100)}% of the gain with Rf open.`;
+  } else if (!a.ac.valid && openAc.valid) {
+    ratio = ` This Rf leaves the stage ${a.q.region}, so the small-signal gain is 0.`;
+  }
+  return `Source gain is ${fmtAv(here)} with Rf at ${fmtOhms(rf)}, against ${fmtAv(openG)} with Rf open.${ratio} Collector swing is ${fmtV(swingHere)}, against ${fmtV(swingOpen)} with Rf open.`;
 }
 
 function liveText(a) {
   const { q, ac, p } = a;
-  return `${p.polarity.toUpperCase()} ${p.bias} bias, ${q.region}. Ic ${fmtA(q.ic)}, gain ${ac.valid ? fmtAv(ac.avSource) : "0"}.`;
+  return `${p.polarity.toUpperCase()} ${p.bias} bias, Rf ${fmtOhms(p.rf)}, ${q.region}. Ic ${fmtA(q.ic)}, gain ${ac.valid ? fmtAv(ac.avSource) : "0"}.`;
 }
 
 function readoutText(a) {
@@ -479,6 +599,7 @@ function readoutText(a) {
     ...(p.bias === "fixed" ? [["Rb", fmtOhms(p.rb)]] : [["R1", fmtOhms(p.r1)], ["R2", fmtOhms(p.r2)]]),
     ["Rc", fmtOhms(p.rc)],
     ["Re", fmtOhms(p.re)],
+    ["Rf", fmtOhms(p.rf)],
     ["Rs", fmtOhms(p.rs)],
     ["Vin peak", fmtV(p.vin)],
     ["Bypass", p.bypass ? "on" : "off"],
@@ -492,6 +613,7 @@ function readoutText(a) {
     ["VBE", fmtV(q.vbe)],
     [dev, fmtV(q.vce)],
     ["Av source", ac.valid ? fmtAv(ac.avSource) : "0"],
+    ["Av open", openGain(a)],
     ["Av base", ac.valid ? fmtAv(ac.avBase) : "0"],
     ["Zin", fmtOhms(ac.zin)],
     ["Pd", fmtEng(q.pd, "W")],
@@ -523,7 +645,7 @@ function schematic(p) {
   const parts = [];
   const W = 400;
   const H = 460;
-  parts.push(`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${npn ? "NPN" : "PNP"} common-emitter schematic">`);
+  parts.push(`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${npn ? "NPN" : "PNP"} common-emitter schematic with collector-to-base feedback">`);
   parts.push(`<title>${npn ? "NPN" : "PNP"} common emitter, ${divider ? "divider" : "fixed"} bias</title>`);
 
   if (npn && !divider) parts.push(npnFixed(p));
@@ -543,6 +665,7 @@ function npnFixed(p) {
     seg(292, 150, 292, 182),
     node(292, 182),
     outTap(292, 182),
+    feedbackPath(292, 164, 156, 228),
     transistor(292, 228, "npn", false),
     seg(256, 228, 118, 228),
     node(118, 228),
@@ -565,6 +688,7 @@ function pnpFixed(p) {
     seg(292, 242, 292, 268),
     node(292, 268),
     outTap(292, 268),
+    feedbackPath(292, 268, 160, 196),
     resistorV(292, 268, 400, "rc", "Rc", "right"),
     ground(292, 400),
     seg(256, 196, 118, 196),
@@ -591,6 +715,7 @@ function npnDivider(p) {
     seg(292, 146, 292, 168),
     node(292, 168),
     outTap(292, 168),
+    feedbackPath(292, 156, 180, 214),
     transistor(292, 214, "npn", false),
     inputBranch(108, 214),
     seg(292, 260, 292, 286),
@@ -611,6 +736,7 @@ function pnpDivider(p) {
     seg(300, 232, 300, 258),
     node(300, 258),
     outTap(300, 258),
+    feedbackPath(300, 258, 150, 186),
     resistorV(300, 258, 400, "rc", "Rc", "right"),
     ground(300, 400),
     resistorV(118, 36, 186, "r1", "R1", "left"),
@@ -648,6 +774,30 @@ function text(x, y, id, domId, anchor) {
 }
 function ground(x, y) {
   return `<g class="ground"><line x1="${x - 14}" y1="${y}" x2="${x + 14}" y2="${y}" /><line x1="${x - 9}" y1="${y + 6}" x2="${x + 9}" y2="${y + 6}" /><line x1="${x - 4}" y1="${y + 12}" x2="${x + 4}" y2="${y + 12}" /></g>`;
+}
+function feedbackPath(xCol, yCol, xBase, yBase) {
+  return [
+    node(xCol, yCol),
+    resistorH(xCol, xBase, yCol, "rf", "Rf"),
+    seg(xBase, yCol, xBase, yBase),
+    node(xBase, yBase),
+  ].join("");
+}
+function resistorH(x1, x2, y, part, name) {
+  const left = Math.min(x1, x2);
+  const right = Math.max(x1, x2);
+  const span = right - left;
+  const body = Math.min(54, Math.max(34, span * 0.42));
+  const x = left + (span - body) / 2;
+  const mid = x + body / 2;
+  return `<g class="part" data-part="${part}">
+    <title>Collector-to-base feedback</title>
+    <line class="wire" x1="${left}" y1="${y}" x2="${x}" y2="${y}" />
+    <line class="wire" x1="${x + body}" y1="${y}" x2="${right}" y2="${y}" />
+    <rect x="${x}" y="${y - 9}" width="${body}" height="18" rx="1" />
+    <text x="${mid}" y="${y - 34}" font-size="15" text-anchor="middle">${name}</text>
+    <text id="val-${part}" x="${mid}" y="${y - 16}" font-size="15" text-anchor="middle"></text>
+  </g>`;
 }
 function resistorV(x, y1, y2, part, name, side) {
   const span = y2 - y1;
@@ -741,6 +891,9 @@ function updateSchematic(a) {
   setSvg("val-r1", fmtOhms(p.r1));
   setSvg("val-r2", fmtOhms(p.r2));
   setSvg("val-rs", fmtOhms(p.rs));
+  setSvg("val-rf", fmtOhms(p.rf));
+  const rfPart = document.querySelector('#schematic [data-part="rf"]');
+  if (rfPart) rfPart.classList.toggle("is-open", !Number.isFinite(p.rf));
 }
 function setSvg(id, value) {
   const el = document.getElementById(id);
@@ -839,6 +992,21 @@ function drawGraticule(ctx, x, y, w, h, span, isInput, a) {
     ctx.lineTo(x + w - padR, yOf(a.q.vc));
     ctx.stroke();
     ctx.restore();
+    if (a.open && a.open.samples) {
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.strokeStyle = "#e2b56a";
+      ctx.lineWidth = 1.25;
+      a.open.samples.forEach((s, i) => {
+        const px = x + padL + (plotW * i) / (a.open.samples.length - 1);
+        const py = yOf(clamp(s.vc, 0, vcc));
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+      ctx.restore();
+    }
     const samples = a.samples;
     ctx.beginPath();
     ctx.strokeStyle = "#d5f06a";
@@ -855,6 +1023,10 @@ function drawGraticule(ctx, x, y, w, h, span, isInput, a) {
 }
 
 function drawZoom(ctx, x, y, w, h, a) {
+  if (a.open) {
+    drawCompareZoom(ctx, x, y, w, h, a);
+    return;
+  }
   const swing = a.vcMax - a.vcMin;
   if (!(swing > 1e-6) || swing >= a.p.vcc * 0.12) return;
   const iw = Math.min(168, Math.max(96, w * 0.42));
@@ -889,6 +1061,80 @@ function drawZoom(ctx, x, y, w, h, a) {
   ctx.stroke();
 }
 
+function drawCompareZoom(ctx, x, y, w, h, a) {
+  const swing = Math.max(a.swing, a.open.swing);
+  if (!(a.swing > 1e-6) || swing >= a.p.vcc * 0.12) return;
+  const iw = Math.min(168, Math.max(96, w * 0.42));
+  const ih = Math.min(76, Math.max(52, h * 0.34));
+  const ix = x + w - 8 - iw;
+  const iy = y + h - 8 - ih;
+  ctx.fillStyle = "#101210";
+  ctx.fillRect(ix, iy, iw, ih);
+  ctx.strokeStyle = "#6d7d52";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(ix + 0.5, iy + 0.5, iw - 1, ih - 1);
+  const half = Math.max(swing * 0.62, 0.001);
+  const top = iy + 16;
+  const bot = iy + ih - 6;
+  const yRel = (v) => (top + bot) / 2 - (v / half) * ((bot - top) / 2);
+  ctx.font = "12px JetBrains Mono, ui-monospace, monospace";
+  ctx.fillStyle = "#d5f06a";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillText("AC swing", ix + 6, iy + 3);
+  ctx.strokeStyle = "#3c463c";
+  ctx.beginPath();
+  ctx.moveTo(ix + 6, yRel(0));
+  ctx.lineTo(ix + iw - 6, yRel(0));
+  ctx.stroke();
+  const trace = (samples, qvc, color, dash) => {
+    ctx.save();
+    if (dash) ctx.setLineDash([3, 2]);
+    ctx.beginPath();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.4;
+    samples.forEach((s, i) => {
+      const px = ix + 6 + ((iw - 12) * i) / (samples.length - 1);
+      const py = yRel(s.vc - qvc);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+    ctx.restore();
+  };
+  trace(a.open.samples, a.open.q.vc, "#e2b56a", true);
+  trace(a.samples, a.q.vc, "#d5f06a", false);
+}
+
+function lineInRect(v0, i0, m, vMax, iMax) {
+  if (!Number.isFinite(m) || !Number.isFinite(v0) || !Number.isFinite(i0)) return null;
+  const pts = [];
+  const push = (v, i) => {
+    if (!Number.isFinite(v) || !Number.isFinite(i)) return;
+    if (v < -1e-7 || i < -1e-9 || v > vMax + 1e-7 || i > iMax + 1e-9) return;
+    const vv = clamp(v, 0, vMax);
+    const ii = clamp(i, 0, iMax);
+    if (pts.some((pt) => Math.abs(pt[0] - vv) <= 1e-4 && Math.abs(pt[1] - ii) <= iMax * 1e-4)) return;
+    pts.push([vv, ii]);
+  };
+  push(0, i0 + m * (0 - v0));
+  push(vMax, i0 + m * (vMax - v0));
+  if (m !== 0) {
+    push(v0 + (0 - i0) / m, 0);
+    push(v0 + (iMax - i0) / m, iMax);
+  }
+  return pts.length >= 2 ? [pts[0], pts[1]] : null;
+}
+
+function strokeLoad(ctx, v0, i0, m, vMax, iMax, xOf, yOf) {
+  const seg = lineInRect(v0, i0, m, vMax, iMax);
+  if (!seg) return;
+  ctx.beginPath();
+  ctx.moveTo(xOf(seg[0][0]), yOf(seg[0][1]));
+  ctx.lineTo(xOf(seg[1][0]), yOf(seg[1][1]));
+  ctx.stroke();
+}
+
 function drawLoad(phase) {
   if (!view) return;
   const canvas = $("loadline");
@@ -907,7 +1153,15 @@ function drawLoad(phase) {
   const plotW = w - padL - padR;
   const plotH = h - padT - padB;
   const vMax = p.vcc;
-  const iMax = Math.max(q.intercept * 1.08, q.ic * 1.35, a.qHalf.ic * 1.2, 0.4e-3);
+  const openQ = a.open && a.open.q;
+  const iMax = Math.max(
+    q.intercept * 1.08,
+    q.ic * 1.35,
+    a.qHalf.ic * 1.2,
+    openQ ? openQ.intercept * 1.08 : 0,
+    openQ ? openQ.ic * 1.2 : 0,
+    0.4e-3,
+  );
   const xOf = (v) => padL + (v / vMax) * plotW;
   const yOf = (i) => padT + plotH - (i / iMax) * plotH;
 
@@ -946,23 +1200,27 @@ function drawLoad(phase) {
   ctx.textAlign = "center";
   ctx.fillText(p.polarity === "npn" ? "VCE" : "VEC", padL + plotW / 2, padT + plotH + 24);
 
+  if (openQ && openQ.vIntercept > 0) {
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = "#6b6258";
+    ctx.lineWidth = 1.3;
+    strokeLoad(ctx, openQ.vIntercept, 0, -openQ.intercept / openQ.vIntercept, vMax, iMax, xOf, yOf);
+    ctx.restore();
+  }
+
   ctx.strokeStyle = "#1c1914";
   ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(xOf(vMax), yOf(0));
-  ctx.lineTo(xOf(0), yOf(Math.min(iMax, q.intercept)));
-  ctx.stroke();
+  if (q.vIntercept > 0) {
+    strokeLoad(ctx, q.vIntercept, 0, -q.intercept / q.vIntercept, vMax, iMax, xOf, yOf);
+  }
 
-  if (p.bypass && q.region === "active") {
-    const ic0 = q.ic + q.vce / p.rc;
-    const vAt0 = q.vce + q.ic * p.rc;
+  if (acSeparate(a)) {
     ctx.save();
     ctx.setLineDash([5, 4]);
     ctx.strokeStyle = "#8d4428";
-    ctx.beginPath();
-    ctx.moveTo(xOf(clamp(vAt0, 0, vMax)), yOf(0));
-    ctx.lineTo(xOf(0), yOf(clamp(ic0, 0, iMax)));
-    ctx.stroke();
+    ctx.lineWidth = 1.4;
+    strokeLoad(ctx, q.vce, q.ic, a.ac.dicDvce, vMax, iMax, xOf, yOf);
     ctx.restore();
   }
 
@@ -979,6 +1237,7 @@ function drawLoad(phase) {
 
   const half = a.qHalf;
   dot(ctx, xOf(clamp(half.vce, 0, vMax)), yOf(clamp(half.ic, 0, iMax)), 5, "none", "#1c4a58");
+  if (openQ) dot(ctx, xOf(clamp(openQ.vce, 0, vMax)), yOf(clamp(openQ.ic, 0, iMax)), 4.5, "#6b6258", "#f4efe6");
   dot(ctx, xOf(clamp(q.vce, 0, vMax)), yOf(clamp(q.ic, 0, iMax)), 5.5, "#8d4428", "#f4efe6");
 
   const s = a.samples[Math.floor(phase * a.samples.length) % a.samples.length];

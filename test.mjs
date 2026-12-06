@@ -1,4 +1,4 @@
-import { analyze, solveDC, solveSample, smallSignal } from "./sim.js";
+import { VT, analyze, solveDC, solveSample, smallSignal } from "./sim.js";
 
 let failed = 0;
 function check(name, cond, extra) {
@@ -174,6 +174,210 @@ for (const polarity of ["npn", "pnp"]) {
   check("bypassed 50 mV does clip", sat.length > 10);
   check("clipped collector stays above sat floor", sat.every((s) => s.vce >= 0.18));
   console.log("bypass 50mV clip", a.clipped, "vc", a.vcMin, a.vcMax);
+}
+
+function kclResiduals(params, qq) {
+  const gf = Number.isFinite(params.rf) ? 1 / params.rf : 0;
+  const npn = params.polarity !== "pnp";
+  const iBias = npn ? (qq.vth - qq.vb) / qq.rth : (qq.vb - qq.vth) / qq.rth;
+  const iFb = npn ? (qq.vc - qq.vb) * gf : (qq.vb - qq.vc) * gf;
+  const iRc = npn ? (params.vcc - qq.vc) / params.rc : qq.vc / params.rc;
+  const iRfCol = npn ? (qq.vc - qq.vb) * gf : (qq.vb - qq.vc) * gf;
+  return {
+    base: iBias + iFb - qq.ib,
+    collector: iRc - iRfCol - qq.ic,
+  };
+}
+
+function solveNodal(p, q) {
+  const gm = q.ic / VT;
+  const rpi = p.beta / gm;
+  const Gth = 1 / q.rth;
+  const Gs = 1 / p.rs;
+  const Gf = Number.isFinite(p.rf) ? 1 / p.rf : 0;
+  const Gc = 1 / p.rc;
+  const Gpi = 1 / rpi;
+  const grounded = p.bypass || p.re < 1e-3;
+  const vs = 1;
+  if (grounded) {
+    const a = Gth + Gs + Gf + Gpi;
+    const b = -Gf;
+    const c = gm - Gf;
+    const d = Gc + Gf;
+    const e = Gs * vs;
+    const det = a * d - b * c;
+    const vb = e * d / det;
+    const vc = -e * c / det;
+    return vc / vs;
+  }
+  const Ge = 1 / p.re;
+  const A = [
+    [Gth + Gs + Gf + Gpi, -Gf, -Gpi],
+    [gm - Gf, Gc + Gf, -gm],
+    [-(Gpi + gm), 0, Ge + Gpi + gm],
+  ];
+  const rhs = [Gs * vs, 0, 0];
+  for (let col = 0; col < 3; col++) {
+    let piv = col;
+    for (let r = col + 1; r < 3; r++) if (Math.abs(A[r][col]) > Math.abs(A[piv][col])) piv = r;
+    [A[col], A[piv]] = [A[piv], A[col]];
+    [rhs[col], rhs[piv]] = [rhs[piv], rhs[col]];
+    const div = A[col][col];
+    for (let r = col + 1; r < 3; r++) {
+      const f = A[r][col] / div;
+      for (let c = col; c < 3; c++) A[r][c] -= f * A[col][c];
+      rhs[r] -= f * rhs[col];
+    }
+  }
+  const x = [0, 0, 0];
+  for (let i = 2; i >= 0; i--) {
+    let s = rhs[i];
+    for (let c = i + 1; c < 3; c++) s -= A[i][c] * x[c];
+    x[i] = s / A[i][i];
+  }
+  return x[1] / vs;
+}
+
+// Rf omitted matches an explicit open circuit, and a huge Rf is the same path.
+{
+  const omitted = solveDC(base);
+  const opened = solveDC({ ...base, rf: Infinity });
+  const huge = solveDC({ ...base, rf: 1e15 });
+  near(opened.ic, omitted.ic, 1e-12, "open rf ic matches omitted");
+  near(opened.vc, omitted.vc, 1e-12, "open rf vc matches omitted");
+  near(huge.ic, omitted.ic, 1e-12, "huge rf treated as open");
+  const acO = smallSignal({ ...base, rf: Infinity }, opened);
+  const acM = smallSignal(base, omitted);
+  near(acO.avSource, acM.avSource, 1e-9, "open rf gain matches omitted");
+}
+
+const feedbackCases = [];
+for (const polarity of ["npn", "pnp"]) {
+  for (const bias of ["fixed", "divider"]) {
+    for (const bypass of [false, true]) {
+      const divider = bias === "divider"
+        ? (polarity === "npn"
+          ? { r1: 47e3, r2: 10e3, re: 1000 }
+          : { r1: 10e3, r2: 47e3, re: 1000 })
+        : { rb: 1e6, re: 470 };
+      feedbackCases.push({
+        ...base,
+        polarity,
+        bias,
+        bypass,
+        ...divider,
+        rc: 4700,
+        rs: 1000,
+        vin: 0.01,
+      });
+    }
+  }
+}
+
+for (const params of feedbackCases) {
+  const tag = `${params.polarity} ${params.bias} bypass=${params.bypass}`;
+  const openQ = solveDC(params);
+  const openAc = smallSignal(params, openQ);
+  let prevMag = Math.abs(openAc.avSource);
+  const values = [1e6, 220e3, 100e3, 47e3, 22e3, 10e3, 4.7e3];
+  for (const rf of values) {
+    const withRf = { ...params, rf };
+    const qq = solveDC(withRf);
+    const res = kclResiduals(withRf, qq);
+    near(res.base, 0, 2e-8 + Math.abs(qq.ib) * 1e-4, `base kcl ${tag} rf=${rf}`);
+    near(res.collector, 0, 2e-8 + Math.abs(qq.ic) * 1e-4, `collector kcl ${tag} rf=${rf}`);
+    if (qq.region === "active") {
+      near(qq.vbe, VT * Math.log(qq.ic / 1e-14), 1e-6, `vbe law ${tag} rf=${rf}`);
+      const onLine = qq.intercept * (1 - qq.vce / qq.vIntercept);
+      near(qq.ic, onLine, Math.max(2e-6, Math.abs(qq.ic) * 0.01), `q on dc line ${tag} rf=${rf}`);
+      const acb = smallSignal(withRf, qq);
+      check(`inverting ${tag} rf=${rf}`, acb.avSource < 0, acb.avSource);
+      const nodal = solveNodal(withRf, qq);
+      near(acb.avSource, nodal, Math.abs(nodal) * 0.002 + 1e-4, `nodal ${tag} rf=${rf}`);
+      const sp = solveSample(withRf, qq, 1e-4);
+      const sm = solveSample(withRf, qq, -1e-4);
+      const fd = (sp.vc - sm.vc) / 2e-4;
+      near(fd, acb.avSource, Math.abs(acb.avSource) * 0.1 + 0.05, `fd ${tag} rf=${rf}`);
+      const z = solveSample(withRf, qq, 0);
+      near(z.vc, qq.vc, 0.02, `vin0 vc ${tag} rf=${rf}`);
+      near(z.ic, qq.ic, Math.max(2e-5, qq.ic * 0.02), `vin0 ic ${tag} rf=${rf}`);
+      if (openAc.valid && acb.valid) {
+        // A bypassed stage at a very large Rf can gain a little: Ic rises, gm rises,
+        // and the loop gain is still small. Tighter feedback then brings the gain down.
+        const weakBypass = params.bypass && rf >= 1e6;
+        if (!weakBypass) {
+          check(`gain falls as Rf shrinks ${tag} rf=${rf}`, Math.abs(acb.avSource) <= prevMag * 1.02 + 0.05, `${acb.avSource} vs ${prevMag}`);
+        }
+        prevMag = Math.abs(acb.avSource);
+      }
+      check(`headroom finite ${tag} rf=${rf}`, Number.isFinite(acb.headUp) && Number.isFinite(acb.headDown));
+    }
+  }
+  const mild = analyze({ ...params, rf: 100e3 });
+  check(`compare present ${tag}`, mild.open && mild.open.ac);
+  check(`rails finite ${tag}`, mild.samples.every((s) => s.vc >= -0.03 && s.vc <= params.vcc + 0.03 && s.vce >= -0.03 && Number.isFinite(s.vc)));
+  check(`open rails ${tag}`, mild.open.samples.every((s) => Number.isFinite(s.vc)));
+}
+
+// Centered fixed NPN: smaller Rf lowers closed-loop gain while the stage stays active.
+{
+  const sweep = [Infinity, 470e3, 220e3, 100e3, 47e3, 22e3, 10e3];
+  let prev = Infinity;
+  console.log("rf sweep fixed npn");
+  for (const rf of sweep) {
+    const a = analyze({ ...base, rf, vin: 0.01 });
+    const av = a.ac.valid ? a.ac.avSource : 0;
+    console.log(" ", rf, a.q.region, a.q.qual, "ic", a.q.ic, "vc", a.q.vc, "vce", a.q.vce, "av", av, "swing", a.swing, "openSwing", a.open && a.open.swing);
+    if (a.q.region === "active" && a.ac.valid && Number.isFinite(prev)) {
+      check(`monotone gain rf=${rf}`, Math.abs(av) <= prev + 0.02, `${av} prev ${prev}`);
+    }
+    if (a.ac.valid) prev = Math.abs(av);
+  }
+  const demo = analyze({ ...base, rf: 47e3, vin: 0.01 });
+  const openOnly = analyze(base);
+  check("47k still active", demo.q.region === "active");
+  check("47k less gain than open", Math.abs(demo.ac.avSource) < Math.abs(openOnly.ac.avSource) * 0.85);
+  check("47k smaller swing than open", demo.swing < openOnly.swing * 0.9);
+  near(demo.open.ac.avSource, openOnly.ac.avSource, 1e-9, "stored open gain matches a fresh open analyze");
+  near(demo.open.q.ic, openOnly.q.ic, 1e-12, "stored open q matches");
+}
+
+// Divider and PNP also drop gain between open and 10 kΩ when still active.
+{
+  const jobs = [
+    { polarity: "npn", bias: "divider", r1: 47e3, r2: 10e3, re: 1000, rc: 4700 },
+    { polarity: "pnp", bias: "fixed", rb: 1e6, re: 470, rc: 4700 },
+    { polarity: "pnp", bias: "divider", r1: 10e3, r2: 47e3, re: 1000, rc: 4700 },
+  ];
+  for (const extra of jobs) {
+    const openA = smallSignal({ ...base, ...extra }, solveDC({ ...base, ...extra }));
+    const shut = solveDC({ ...base, ...extra, rf: 10e3 });
+    const shutA = smallSignal({ ...base, ...extra, rf: 10e3 }, shut);
+    console.log("pair", extra.polarity, extra.bias, shut.region, shut.vce, openA.avSource, shutA.avSource);
+    if (shut.region === "active" && shutA.valid && openA.valid) {
+      check(`10k lowers gain ${extra.polarity} ${extra.bias}`, Math.abs(shutA.avSource) < Math.abs(openA.avSource) * 0.8);
+    }
+  }
+}
+
+// Re = 0 still inverts and a strong Rf does not throw the collector off the rails.
+{
+  const a = analyze({ ...base, re: 0, rf: 15e3, vin: 0.02 });
+  console.log("re0 rf", a.q.region, a.q.ic, a.q.vce, a.ac.avSource, a.swing, a.open && a.open.ac.avSource);
+  check("re0 with rf finite samples", a.samples.every((s) => Number.isFinite(s.vc) && s.vc >= -0.03 && s.vc <= 12.03));
+  if (a.ac.valid && a.open.ac.valid) {
+    check("re0 strong rf below open gain", Math.abs(a.ac.avSource) < Math.abs(a.open.ac.avSource));
+  }
+}
+
+// Continuity: 100 MΩ is almost the open stage.
+{
+  const nearOpen = solveDC({ ...base, rf: 1e8 });
+  const opened = solveDC(base);
+  near(nearOpen.ic, opened.ic, opened.ic * 0.01, "100M ic near open");
+  const acN = smallSignal({ ...base, rf: 1e8 }, nearOpen);
+  const acO = smallSignal(base, opened);
+  near(acN.avSource, acO.avSource, Math.abs(acO.avSource) * 0.01, "100M gain near open");
 }
 
 console.log(failed ? `\n${failed} failed` : "\nall passed");
