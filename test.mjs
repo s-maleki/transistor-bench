@@ -380,5 +380,159 @@ for (const params of feedbackCases) {
   near(acN.avSource, acO.avSource, Math.abs(acO.avSource) * 0.01, "100M gain near open");
 }
 
+// Open RL, Rx, and Rg match the circuit with those resistors omitted.
+{
+  const omitted = analyze(base);
+  const opened = analyze({ ...base, rl: Infinity, rx: Infinity, rg: Infinity });
+  const huge = analyze({ ...base, rl: 1e15, rg: 1e15, rx: 0 });
+  near(opened.q.ic, omitted.q.ic, 0, "open extras ic matches omitted");
+  near(opened.q.vc, omitted.q.vc, 0, "open extras vc matches omitted");
+  near(opened.ac.avSource, omitted.ac.avSource, 0, "open extras gain matches omitted");
+  near(opened.ac.dicDvce, omitted.ac.dicDvce, 0, "open extras slope matches omitted");
+  near(huge.q.ic, omitted.q.ic, 0, "huge RL and Rg, and a short Rx, match omitted");
+  near(huge.ac.avSource, omitted.ac.avSource, 0, "huge extras gain matches omitted");
+  const withRf = analyze({ ...base, rf: 47e3 });
+  const withRfOpen = analyze({ ...base, rf: 47e3, rl: Infinity, rx: Infinity, rg: Infinity });
+  near(withRfOpen.ac.avSource, withRf.ac.avSource, 0, "open extras keep the Rf stage");
+  near(withRfOpen.swing, withRf.swing, 0, "open extras keep the Rf swing");
+}
+
+function racOf(rc, rl) {
+  return 1 / (1 / rc + 1 / rl);
+}
+
+// RL is AC-only. Heavier RL lowers gain, shrinks swing, and steepens the load line.
+{
+  const jobs = [
+    base,
+    { ...base, polarity: "pnp" },
+    { ...base, bias: "divider", r1: 47e3, r2: 10e3, re: 1000 },
+    { ...base, polarity: "pnp", bias: "divider", r1: 10e3, r2: 47e3, re: 1000 },
+    { ...base, rf: 47e3 },
+    { ...base, bypass: true },
+    { ...base, rf: 47e3, bypass: true },
+  ];
+  for (const params of jobs) {
+    const tag = `${params.polarity || "npn"} ${params.bias || "fixed"} rf=${params.rf || "open"} bypass=${Boolean(params.bypass)}`;
+    const bare = analyze(params);
+    let prev = Math.abs(bare.ac.avSource);
+    let prevSlope = Math.abs(bare.ac.dicDvce);
+    let prevSwing = bare.swing;
+    for (const rl of [47e3, 10e3, 2.2e3, 470]) {
+      const loaded = analyze({ ...params, rl });
+      near(loaded.q.ic, bare.q.ic, 1e-12, `RL does not move Ic ${tag} rl=${rl}`);
+      near(loaded.q.vc, bare.q.vc, 1e-9, `RL does not move Vc ${tag} rl=${rl}`);
+      near(loaded.q.vb, bare.q.vb, 1e-9, `RL does not move Vb ${tag} rl=${rl}`);
+      check(`RL lowers gain ${tag} rl=${rl}`, loaded.ac.valid && Math.abs(loaded.ac.avSource) < prev, loaded.ac.avSource);
+      check(`RL steepens ${tag} rl=${rl}`, Math.abs(loaded.ac.dicDvce) > prevSlope * 1.01, loaded.ac.dicDvce);
+      check(`RL shrinks swing ${tag} rl=${rl}`, loaded.swing < prevSwing, `${loaded.swing} vs ${prevSwing}`);
+      const expect = -1 / racOf(params.rc || base.rc, rl);
+      if (!params.rf && (params.bypass || (params.re ?? base.re) < 1)) {
+        near(loaded.ac.dicDvce, expect, Math.abs(expect) * 0.002, `bypassed slope ${tag}`);
+      }
+      const sp = solveSample({ ...params, rl }, loaded.q, 1e-4);
+      const sm = solveSample({ ...params, rl }, loaded.q, -1e-4);
+      const fd = (sp.vc - sm.vc) / 2e-4;
+      near(fd, loaded.ac.avSource, Math.abs(loaded.ac.avSource) * 0.08 + 0.05, `RL fd ${tag} rl=${rl}`);
+      const z = solveSample({ ...params, rl }, loaded.q, 0);
+      near(z.vc, loaded.q.vc, 0.01, `RL vin0 ${tag} rl=${rl}`);
+      prev = Math.abs(loaded.ac.avSource);
+      prevSlope = Math.abs(loaded.ac.dicDvce);
+      prevSwing = loaded.swing;
+    }
+  }
+}
+
+// Rx, open as a wire, divides the source. A larger Rx lowers gain.
+{
+  const jobs = [
+    base,
+    { ...base, polarity: "pnp" },
+    { ...base, bias: "divider", r1: 47e3, r2: 10e3, re: 1000 },
+    { ...base, polarity: "pnp", bias: "divider", r1: 10e3, r2: 47e3, re: 1000 },
+    { ...base, rf: 47e3 },
+    { ...base, bypass: true },
+  ];
+  for (const params of jobs) {
+    const tag = `${params.polarity || "npn"} ${params.bias || "fixed"} rf=${params.rf || "open"} bypass=${Boolean(params.bypass)}`;
+    const bare = analyze(params);
+    let prev = Math.abs(bare.ac.avSource);
+    for (const rx of [4.7e3, 22e3, 100e3]) {
+      const fitted = analyze({ ...params, rx });
+      check(`Rx lowers gain ${tag} rx=${rx}`, fitted.ac.valid && Math.abs(fitted.ac.avSource) < prev * 0.98, fitted.ac.avSource);
+      check(`Rx still inverts ${tag} rx=${rx}`, fitted.ac.avSource < 0);
+      const sp = solveSample({ ...params, rx }, fitted.q, 1e-4);
+      const sm = solveSample({ ...params, rx }, fitted.q, -1e-4);
+      const fd = (sp.vc - sm.vc) / 2e-4;
+      near(fd, fitted.ac.avSource, Math.abs(fitted.ac.avSource) * 0.1 + 0.05, `Rx fd ${tag} rx=${rx}`);
+      const z = solveSample({ ...params, rx }, fitted.q, 0);
+      near(z.vc, fitted.q.vc, 0.02, `Rx vin0 vc ${tag} rx=${rx}`);
+      near(z.ic, fitted.q.ic, Math.max(2e-5, fitted.q.ic * 0.02), `Rx vin0 ic ${tag} rx=${rx}`);
+      if (!params.rf) {
+        const npn = (params.polarity || "npn") === "npn";
+        const iSeen = npn
+          ? (fitted.q.vthSeen - fitted.q.vb) / fitted.q.rthSeen
+          : (fitted.q.vb - fitted.q.vthSeen) / fitted.q.rthSeen;
+        near(iSeen, fitted.q.ib, Math.abs(fitted.q.ib) * 1e-3 + 1e-9, `Rx kcl ${tag} rx=${rx}`);
+      }
+      prev = Math.abs(fitted.ac.avSource);
+    }
+    const lighter = analyze({ ...params, rx: 2.2e3 });
+    const heavier = analyze({ ...params, rx: 47e3 });
+    check(`lowering Rx raises gain ${tag}`, Math.abs(lighter.ac.avSource) > Math.abs(heavier.ac.avSource));
+  }
+}
+
+// Rg loads the bias network in both modes, and the signal.
+{
+  const fixed = analyze(base);
+  const loaded = analyze({ ...base, rg: 100e3 });
+  check("Rg pulls NPN fixed current down", loaded.q.ic < fixed.q.ic * 0.5);
+  check("Rg lowers the NPN tap", loaded.q.vthSeen < fixed.q.vth * 0.2);
+  check("Rg lowers NPN gain", Math.abs(loaded.ac.avSource) < Math.abs(fixed.ac.avSource));
+  const div = analyze({ ...base, bias: "divider", r1: 47e3, r2: 10e3, re: 1000 });
+  const divLoad = analyze({ ...base, bias: "divider", r1: 47e3, r2: 10e3, re: 1000, rg: 10e3 });
+  check("Rg moves divider current", Math.abs(divLoad.q.ic - div.q.ic) / div.q.ic > 0.2);
+  check("Rg lowers divider tap", divLoad.q.vthSeen < div.q.vth * 0.7);
+  const pnp = analyze({ ...base, polarity: "pnp" });
+  const pnpLoad = analyze({ ...base, polarity: "pnp", rg: 2e6 });
+  check("Rg moves PNP fixed current", Math.abs(pnpLoad.q.ic - pnp.q.ic) / pnp.q.ic > 0.05);
+  const pnpDiv = analyze({ ...base, polarity: "pnp", bias: "divider", r1: 10e3, r2: 47e3, re: 1000 });
+  const pnpDivLoad = analyze({ ...base, polarity: "pnp", bias: "divider", r1: 10e3, r2: 47e3, re: 1000, rg: 47e3 });
+  check("Rg moves PNP divider current", Math.abs(pnpDivLoad.q.ic - pnpDiv.q.ic) / pnpDiv.q.ic > 0.05);
+  check("Rg lowers PNP divider tap", pnpDivLoad.q.vthSeen < pnpDiv.q.vth);
+  for (const params of [
+    { ...base, rg: 220e3 },
+    { ...base, polarity: "pnp", rg: 2e6 },
+    { ...base, bias: "divider", r1: 47e3, r2: 10e3, re: 1000, rg: 47e3 },
+    { ...base, polarity: "pnp", bias: "divider", r1: 10e3, r2: 47e3, re: 1000, rg: 100e3, rf: 100e3 },
+  ]) {
+    const qq = solveDC(params);
+    if (qq.region !== "active") continue;
+    const acb = smallSignal(params, qq);
+    const sp = solveSample(params, qq, 1e-4);
+    const sm = solveSample(params, qq, -1e-4);
+    near((sp.vc - sm.vc) / 2e-4, acb.avSource, Math.abs(acb.avSource) * 0.1 + 0.05, `Rg fd ${params.polarity} ${params.bias}`);
+    check("Rg still inverts", acb.avSource < 0);
+  }
+}
+
+// Combined extras stay on the rails for both polarities.
+for (const polarity of ["npn", "pnp"]) {
+  for (const bias of ["fixed", "divider"]) {
+    const divider = bias === "divider"
+      ? (polarity === "npn" ? { r1: 47e3, r2: 10e3, re: 1000 } : { r1: 10e3, r2: 47e3, re: 1000 })
+      : { rb: 1e6, re: 470 };
+    for (const bypass of [false, true]) {
+      const a = analyze({
+        ...base, polarity, bias, bypass, ...divider,
+        rl: 2.2e3, rx: 10e3, rg: 220e3, rf: 100e3, vin: 0.05,
+      });
+      const bad = a.samples.filter((s) => s.vc < -0.05 || s.vc > 12.05 || s.vce < -0.05 || !Number.isFinite(s.vc));
+      check(`rails extras ${polarity} ${bias} bypass=${bypass}`, bad.length === 0, bad[0]);
+    }
+  }
+}
+
 console.log(failed ? `\n${failed} failed` : "\nall passed");
 process.exit(failed ? 1 : 0);

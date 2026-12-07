@@ -12,6 +12,12 @@ const RANGES = {
 const RF_MIN = 1e3;
 const RF_MAX = 4.7e6;
 const RF_DEMO = 47e3;
+const RL_MIN = 100;
+const RL_MAX = 220e3;
+const RG_MIN = 470;
+const RG_MAX = 4.7e6;
+const RX_MIN = 100;
+const RX_MAX = 100e3;
 
 const state = {
   polarity: "npn",
@@ -24,6 +30,9 @@ const state = {
   rc: 4700,
   re: 470,
   rf: RF_DEMO,
+  rl: Infinity,
+  rg: Infinity,
+  rx: Infinity,
   rs: 1000,
   vin: 0.01,
   bypass: false,
@@ -64,6 +73,17 @@ function rfFromPos(pos) {
 function rfToPos(rf) {
   if (!Number.isFinite(rf)) return 1000;
   return Math.round(Math.min(972, logPos(clamp(rf, RF_MIN, RF_MAX), RF_MIN, RF_MAX) / 1000 * 972));
+}
+function openFromPos(pos, min, max, reverse) {
+  if (pos > 972) return Infinity;
+  const t = (reverse ? 972 - pos : pos) / 972 * 1000;
+  return posLog(t, min, max);
+}
+function openToPos(value, min, max, reverse) {
+  if (!Number.isFinite(value)) return 1000;
+  const p = logPos(clamp(value, min, max), min, max) / 1000 * 972;
+  const pos = reverse ? 972 - p : p;
+  return Math.round(Math.min(972, Math.max(0, pos)));
 }
 function isOpenToken(s) {
   const t = String(s).trim().toLowerCase();
@@ -139,7 +159,7 @@ function parseOhms(s) {
 
 function applyPreset(id) {
   const s = state;
-  const common = { vcc: 12, beta: 100, rs: 1000, rf: RF_DEMO };
+  const common = { vcc: 12, beta: 100, rs: 1000, rf: RF_DEMO, rl: Infinity, rg: Infinity, rx: Infinity };
   if (id === "centered") {
     Object.assign(s, common, s.bias === "fixed"
       ? { rb: 1e6, rc: 4700, re: 470, vin: 0.01, bypass: false }
@@ -208,6 +228,9 @@ function bindEvents() {
   bindLog("vin", "out-vin");
   bindRe();
   bindRf();
+  bindOpen("rl", RL_MIN, RL_MAX, false);
+  bindOpen("rg", RG_MIN, RG_MAX, false);
+  bindOpen("rx", RX_MIN, RX_MAX, true);
 
   $("slider-vcc").addEventListener("input", () => {
     state.vcc = Number($("slider-vcc").value);
@@ -278,10 +301,26 @@ function bindRf() {
   field.addEventListener("keydown", (e) => { if (e.key === "Enter") field.blur(); });
 }
 
+function bindOpen(key, min, max, reverse) {
+  const slider = $(`slider-${key}`);
+  const field = $(`field-${key}`);
+  slider.addEventListener("input", () => {
+    state[key] = openFromPos(Number(slider.value), min, max, reverse);
+    state.preset = null;
+    if (document.activeElement !== field) field.value = fmtOhms(state[key]);
+    render();
+  });
+  field.addEventListener("focus", () => { field.value = typable(state[key]); field.select(); });
+  field.addEventListener("blur", () => commitField(key));
+  field.addEventListener("change", () => commitField(key));
+  field.addEventListener("keydown", (e) => { if (e.key === "Enter") field.blur(); });
+}
+
 function commitField(key) {
   const field = $(`field-${key}`);
-  if (key === "rf" && isOpenToken(field.value)) {
-    state.rf = Infinity;
+  const openKey = key === "rf" || key === "rl" || key === "rg" || key === "rx";
+  if (openKey && (isOpenToken(field.value) || (key === "rx" && field.value.trim() === "0"))) {
+    state[key] = Infinity;
     state.preset = null;
     field.value = "open";
     render();
@@ -291,6 +330,9 @@ function commitField(key) {
   if (n == null) { field.value = fmtOhms(state[key]); return; }
   if (key === "re") state.re = clamp(n, 0, 10000);
   else if (key === "rf") state.rf = n > RF_MAX ? Infinity : clamp(n, RF_MIN, RF_MAX);
+  else if (key === "rl") state.rl = n > RL_MAX ? Infinity : clamp(n, RL_MIN, RL_MAX);
+  else if (key === "rg") state.rg = n > RG_MAX ? Infinity : clamp(n, RG_MIN, RG_MAX);
+  else if (key === "rx") state.rx = n <= 0.5 ? Infinity : clamp(n, RX_MIN, RX_MAX);
   else {
     const [min, max] = RANGES[key];
     state[key] = clamp(n, min, max);
@@ -343,7 +385,10 @@ function syncControls() {
   $("slider-vin").value = String(logPos(state.vin, ...RANGES.vin));
   $("slider-re").value = String(reToPos(state.re));
   $("slider-rf").value = String(rfToPos(state.rf));
-  for (const key of ["rb", "r1", "r2", "rc", "re", "rf"]) {
+  $("slider-rl").value = String(openToPos(state.rl, RL_MIN, RL_MAX, false));
+  $("slider-rg").value = String(openToPos(state.rg, RG_MIN, RG_MAX, false));
+  $("slider-rx").value = String(openToPos(state.rx, RX_MIN, RX_MAX, true));
+  for (const key of ["rb", "r1", "r2", "rc", "re", "rf", "rl", "rg", "rx"]) {
     const field = $(`field-${key}`);
     if (document.activeElement !== field) field.value = fmtOhms(state[key]);
   }
@@ -354,6 +399,9 @@ function syncControls() {
   $("slider-rc").setAttribute("aria-valuetext", fmtOhms(state.rc));
   $("slider-re").setAttribute("aria-valuetext", fmtOhms(state.re));
   $("slider-rf").setAttribute("aria-valuetext", fmtOhms(state.rf));
+  $("slider-rl").setAttribute("aria-valuetext", fmtOhms(state.rl));
+  $("slider-rg").setAttribute("aria-valuetext", fmtOhms(state.rg));
+  $("slider-rx").setAttribute("aria-valuetext", fmtOhms(state.rx));
   $("slider-r1").setAttribute("aria-valuetext", fmtOhms(state.r1));
   $("slider-r2").setAttribute("aria-valuetext", fmtOhms(state.r2));
 }
@@ -391,15 +439,19 @@ function writeCopy(a) {
   $("polarity-line").textContent = npn
     ? "NPN. Current enters the base and the collector. Conduction pulls the collector down."
     : "PNP. Current enters the emitter and leaves the base and collector. Conduction lifts the collector. The stage still inverts.";
-  $("schematic-caption").textContent = p.bias === "fixed"
+  const placed = " RL is coupled at the collector. Open Rx is a wire in the base lead. Rg runs from the bias node to ground.";
+  $("schematic-caption").textContent = (p.bias === "fixed"
     ? "Single resistor from the rail (NPN) or to ground (PNP). Rf joins collector to base. The coupling capacitor keeps Rs out of the bias."
-    : "R1 and R2 set the base. Rf joins collector to base. Swap R1 and R2 when you change polarity, or the tap sits on the wrong side of the junction.";
+    : "R1 and R2 set the base. Rf joins collector to base. Swap R1 and R2 when you change polarity, or the tap sits on the wrong side of the junction.") + placed;
 
   const n = notes(a);
   $("note-rb").textContent = n.base;
   $("note-r1").textContent = n.r1;
   $("note-r2").textContent = n.r2;
+  $("note-rx").textContent = n.rx;
+  $("note-rg").textContent = n.rg;
   $("note-rc").textContent = n.collector;
+  $("note-rl").textContent = n.rl;
   $("note-re").textContent = n.emitter;
   $("note-rf").textContent = n.feedback;
   $("formula").textContent = n.formula;
@@ -423,6 +475,9 @@ function writeCopy(a) {
     ["Av source", ac.valid ? fmtAv(ac.avSource) : "0"],
     ["Av open", openGain(a)],
     ["Av base", ac.valid ? fmtAv(ac.avBase) : "0"],
+    ["RL", fmtOhms(p.rl)],
+    ["Rx", fmtOhms(p.rx)],
+    ["Rg", fmtOhms(p.rg)],
     ["Zin", fmtOhms(ac.zin)],
     ["re′", ac.valid ? fmtOhms(ac.rePrime) : "—"],
     ["gm", ac.valid ? fmtEng(ac.gm, "S") : "—"],
@@ -487,6 +542,10 @@ function notes(a) {
   } else {
     collector += `With the device off, Rf still ties the collector to the base, so the collector sits at ${fmtV(q.vc)}.`;
   }
+  if (Number.isFinite(p.rl)) {
+    const rac = 1 / (1 / p.rc + 1 / p.rl);
+    collector += ` RL is coupled, so this DC point matches RL open. At 1 kHz the load is ${fmtOhms(rac)}.`;
+  }
   const avBypass = q.region === "active" ? -(q.ic / VT) * p.rc : 0;
   let emitter;
   if (p.re < 0.5) {
@@ -508,6 +567,8 @@ function notes(a) {
     ? `Halving β to ${Math.round(p.beta / 2)} moves Ic by ${pct >= 0 ? "+" : "−"}${Math.abs(pct).toFixed(0)}%, from ${fmtA(q.ic)} to ${fmtA(qHalf.ic)}. ${Math.abs(pct) < 15 ? "The emitter resistor, or a stiff divider, is doing the holding." : "Bias still tracks β. That is the limit of a single base resistor, unless Re is large compared with Rb/(β+1)."}`
     : "At β and at β/2 the device is essentially off.";
   if (!rfOpen && q.ic > 1e-6) stability += " Both points include Rf.";
+  if (Number.isFinite(p.rg) && q.ic > 1e-6) stability += " Both points include Rg.";
+  if (Number.isFinite(p.rx) && q.ic > 1e-6) stability += " Both points include Rx.";
   let formula;
   if (ac.valid && p.bypass && rfOpen) {
     formula = `Av = −gm Rc = ${fmtAv(ac.avBase)} from the base. Re is bypassed, so it sets Ie and not the gain. re′ = ${fmtOhms(ac.rePrime)}.`;
@@ -520,9 +581,25 @@ function notes(a) {
   } else {
     formula = `Av = (1/Rf − gm′) / (1/Rc + 1/Rf) = ${fmtAv(ac.avBase)} from the base, ${fmtAv(ac.avSource)} from the source. gm′ includes Re. re′ = ${fmtOhms(ac.rePrime)}.`;
   }
+  const fitted = Number.isFinite(p.rl) || Number.isFinite(p.rg) || Number.isFinite(p.rx);
+  if (fitted && ac.valid) {
+    const bits = [];
+    if (Number.isFinite(p.rl)) {
+      const rac = 1 / (1 / p.rc + 1 / p.rl);
+      bits.push(`Signal load is Rc‖RL = ${fmtOhms(rac)}.`);
+    }
+    if (Number.isFinite(p.rx)) bits.push("Rx divides the source ahead of the base.");
+    if (Number.isFinite(p.rg)) bits.push(`Rg pulls the open-circuit bias to ${fmtV(q.vthSeen)}.`);
+    bits.push(`Source gain is ${fmtAv(ac.avSource)}. re′ = ${fmtOhms(ac.rePrime)}.`);
+    formula = bits.join(" ");
+  }
   const separate = acSeparate(a);
   let load;
-  if (rfOpen && p.bypass) {
+  if (Number.isFinite(p.rl)) {
+    const rac = 1 / (1 / p.rc + 1 / p.rl);
+    load = `Copper dash is the AC load, Rc parallel RL (${fmtOhms(rac)}). It is steeper than the DC line and still crosses the Q-point, so the collector swing shrinks. Open circle is the Q-point at half β.`;
+    if (!rfOpen) load += " Gray dash is the same stage with Rf open.";
+  } else if (rfOpen && p.bypass) {
     load = "Dashed line is the AC load. The bypass cap removes Re at 1 kHz, so the slope is −1/Rc and the swing reaches a rail sooner. Open circle is the Q-point at half β.";
   } else if (rfOpen) {
     load = "AC and DC load lines coincide: Re is in the signal path, and there is no external load. Open circle is the Q-point if β is halved.";
@@ -547,7 +624,16 @@ function notes(a) {
     ? " Inset compares the AC swing."
     : swing > 1e-6 && swing < p.vcc * 0.12 ? " Inset expands that swing." : "";
   const scope = `Source ${fmtV(p.vin)} peak through ${fmtOhms(p.rs)}. Collector ${fmtV(a.vcMin)} to ${fmtV(a.vcMax)}.${clip}${zoom}`;
-  return { base, r1, r2, collector, emitter, feedback, formula, stability, load, scope, scopeCaption, compare, drop };
+  const rl = !Number.isFinite(p.rl)
+    ? "Open. No external load, so Rc is the collector load."
+    : `Coupled, so the Q-point stays where it is with RL open. A smaller RL cuts the gain, now ${ac.valid ? fmtAv(ac.avSource) : "0"}, and steepens the AC load line.`;
+  const rx = !Number.isFinite(p.rx)
+    ? "Open. The base lead is a wire, the same as leaving this resistor out."
+    : `In the base lead, after the bias node. It divides the source with the transistor input and lowers the gain to ${ac.valid ? fmtAv(ac.avSource) : "0"}. Base current drops about ${fmtV(q.ib * p.rx)} across it.`;
+  const rg = !Number.isFinite(p.rg)
+    ? "Open. The bias node has no extra path to ground, in fixed bias or divider bias."
+    : `To ground from the bias node. The loaded open-circuit voltage is ${fmtV(q.vthSeen)}, against ${fmtV(q.vth)} with Rg open. Ic is ${fmtA(q.ic)}.`;
+  return { base, r1, r2, collector, emitter, feedback, formula, stability, load, scope, scopeCaption, compare, drop, rl, rx, rg };
 }
 
 function openGain(a) {
@@ -598,8 +684,11 @@ function readoutText(a) {
     ["beta", String(Math.round(p.beta))],
     ...(p.bias === "fixed" ? [["Rb", fmtOhms(p.rb)]] : [["R1", fmtOhms(p.r1)], ["R2", fmtOhms(p.r2)]]),
     ["Rc", fmtOhms(p.rc)],
+    ["RL", fmtOhms(p.rl)],
     ["Re", fmtOhms(p.re)],
     ["Rf", fmtOhms(p.rf)],
+    ["Rx", fmtOhms(p.rx)],
+    ["Rg", fmtOhms(p.rg)],
     ["Rs", fmtOhms(p.rs)],
     ["Vin peak", fmtV(p.vin)],
     ["Bypass", p.bypass ? "on" : "off"],
@@ -643,9 +732,9 @@ function schematic(p) {
   const npn = p.polarity === "npn";
   const divider = p.bias === "divider";
   const parts = [];
-  const W = 400;
-  const H = 460;
-  parts.push(`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${npn ? "NPN" : "PNP"} common-emitter schematic with collector-to-base feedback">`);
+  const W = 520;
+  const H = 500;
+  parts.push(`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${npn ? "NPN" : "PNP"} common-emitter schematic with feedback, a coupled load, and base resistors">`);
   parts.push(`<title>${npn ? "NPN" : "PNP"} common emitter, ${divider ? "divider" : "fixed"} bias</title>`);
 
   if (npn && !divider) parts.push(npnFixed(p));
@@ -665,16 +754,19 @@ function npnFixed(p) {
     seg(292, 150, 292, 182),
     node(292, 182),
     outTap(292, 182),
-    feedbackPath(292, 164, 156, 228),
+    feedbackPath(292, 164, 210, 228),
     transistor(292, 228, "npn", false),
-    seg(256, 228, 118, 228),
     node(118, 228),
     inputBranch(118, 228),
+    resistorV(118, 228, 476, "rg", "Rg", "right", "Base to ground"),
+    ground(118, 476),
+    resistorH(118, 210, 228, "rx", "Rx", "Series base resistor"),
+    seg(210, 228, 256, 228),
     seg(292, 274, 292, 300),
     resistorV(292, 300, 400, "re", "Re", "left"),
     ground(292, 400),
     p.bypass ? bypassBeside(292, 300, 400) : "",
-    text(250, 214, "vb", "n-vb", "end"),
+    text(236, 250, "vb", "n-vb", "middle"),
     text(308, 292, "ve", "n-ve", "start"),
   ].join("");
 }
@@ -688,16 +780,20 @@ function pnpFixed(p) {
     seg(292, 242, 292, 268),
     node(292, 268),
     outTap(292, 268),
-    feedbackPath(292, 268, 160, 196),
+    feedbackPath(292, 268, 220, 196),
     resistorV(292, 268, 400, "rc", "Rc", "right"),
     ground(292, 400),
-    seg(256, 196, 118, 196),
     node(118, 196),
+    inputBranch(118, 196),
     resistorV(118, 196, 400, "rb", "Rb", "left"),
     ground(118, 400),
-    inputBranch(118, 196),
+    seg(118, 196, 156, 196),
+    resistorV(156, 196, 476, "rg", "Rg", "right", "Base to ground"),
+    ground(156, 476),
+    resistorH(156, 220, 196, "rx", "Rx", "Series base resistor"),
+    seg(220, 196, 256, 196),
     p.bypass ? bypassBeside(292, 36, 132) : "",
-    text(250, 182, "vb", "n-vb", "end"),
+    text(188, 242, "vb", "n-vb", "middle"),
     text(308, 148, "ve", "n-ve", "start"),
   ].join("");
 }
@@ -710,19 +806,23 @@ function npnDivider(p) {
     node(108, 214),
     resistorV(108, 214, 400, "r2", "R2", "left"),
     ground(108, 400),
-    seg(108, 214, 256, 214),
+    seg(108, 214, 148, 214),
+    resistorV(148, 214, 476, "rg", "Rg", "right", "Base to ground"),
+    ground(148, 476),
+    resistorH(148, 220, 214, "rx", "Rx", "Series base resistor"),
+    seg(220, 214, 256, 214),
     resistorV(292, 36, 146, "rc", "Rc", "right"),
     seg(292, 146, 292, 168),
     node(292, 168),
     outTap(292, 168),
-    feedbackPath(292, 156, 180, 214),
+    feedbackPath(292, 156, 220, 214),
     transistor(292, 214, "npn", false),
     inputBranch(108, 214),
     seg(292, 260, 292, 286),
     resistorV(292, 286, 400, "re", "Re", "left"),
     ground(292, 400),
     p.bypass ? bypassBeside(292, 286, 400) : "",
-    text(150, 204, "vb", "n-vb", "start"),
+    text(236, 236, "vb", "n-vb", "middle"),
     text(308, 280, "ve", "n-ve", "start"),
   ].join("");
 }
@@ -736,17 +836,21 @@ function pnpDivider(p) {
     seg(300, 232, 300, 258),
     node(300, 258),
     outTap(300, 258),
-    feedbackPath(300, 258, 150, 186),
+    feedbackPath(300, 258, 230, 186),
     resistorV(300, 258, 400, "rc", "Rc", "right"),
     ground(300, 400),
     resistorV(118, 36, 186, "r1", "R1", "left"),
     node(118, 186),
-    seg(118, 186, 264, 186),
+    seg(118, 186, 156, 186),
+    resistorV(156, 186, 476, "rg", "Rg", "right", "Base to ground"),
+    ground(156, 476),
+    resistorH(156, 230, 186, "rx", "Rx", "Series base resistor"),
+    seg(230, 186, 264, 186),
     resistorV(118, 186, 400, "r2", "R2", "left"),
     ground(118, 400),
     inputBranch(118, 186),
     p.bypass ? bypassBeside(300, 36, 120) : "",
-    text(150, 176, "vb", "n-vb", "start"),
+    text(192, 230, "vb", "n-vb", "middle"),
     text(316, 134, "ve", "n-ve", "start"),
   ].join("");
 }
@@ -758,8 +862,21 @@ function rail(x1, x2, y, id) {
   return `<line class="wire" x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" /><text id="${id}" x="${(x1 + x2) / 2}" y="${y - 8}" font-size="15" text-anchor="middle"></text>`;
 }
 function outTap(x0, y) {
-  const x1 = 384;
-  return `${seg(x0, y, x1, y)}<circle class="node" cx="${x1}" cy="${y}" r="3.5" fill="none" stroke="currentColor" /><text id="n-vc" x="${x1 - 8}" y="${y - 8}" font-size="15" text-anchor="end"></text>`;
+  const xNode = x0 + 32;
+  const xLoad = x0 + 108;
+  const yTop = y + 16;
+  const yBot = Math.min(y + 160, 476);
+  return [
+    seg(x0, y, xNode, y),
+    node(xNode, y),
+    `<text id="n-vc" x="${xNode + 8}" y="${y - 12}" font-size="15" text-anchor="start"></text>`,
+    seg(xNode, y, xLoad - 12, y),
+    `<g class="cap"><line x1="${xLoad - 12}" y1="${y - 9}" x2="${xLoad - 12}" y2="${y + 9}" /><line x1="${xLoad - 6}" y1="${y - 9}" x2="${xLoad - 6}" y2="${y + 9}" /></g>`,
+    seg(xLoad - 6, y, xLoad, y),
+    seg(xLoad, y, xLoad, yTop),
+    resistorV(xLoad, yTop, yBot, "rl", "RL", "right", "Coupled collector load"),
+    ground(xLoad, yBot),
+  ].join("");
 }
 function seg(x1, y1, x2, y2) {
   return `<line class="wire" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" />`;
@@ -783,29 +900,34 @@ function feedbackPath(xCol, yCol, xBase, yBase) {
     node(xBase, yBase),
   ].join("");
 }
-function resistorH(x1, x2, y, part, name) {
+function resistorH(x1, x2, y, part, name, title = "Collector-to-base feedback") {
   const left = Math.min(x1, x2);
   const right = Math.max(x1, x2);
   const span = right - left;
   const body = Math.min(54, Math.max(34, span * 0.42));
   const x = left + (span - body) / 2;
   const mid = x + body / 2;
+  const jumper = part === "rx"
+    ? `<line class="jumper" x1="${x}" y1="${y}" x2="${x + body}" y2="${y}" />`
+    : "";
   return `<g class="part" data-part="${part}">
-    <title>Collector-to-base feedback</title>
+    <title>${title}</title>
     <line class="wire" x1="${left}" y1="${y}" x2="${x}" y2="${y}" />
     <line class="wire" x1="${x + body}" y1="${y}" x2="${right}" y2="${y}" />
     <rect x="${x}" y="${y - 9}" width="${body}" height="18" rx="1" />
+    ${jumper}
     <text x="${mid}" y="${y - 34}" font-size="15" text-anchor="middle">${name}</text>
     <text id="val-${part}" x="${mid}" y="${y - 16}" font-size="15" text-anchor="middle"></text>
   </g>`;
 }
-function resistorV(x, y1, y2, part, name, side) {
+function resistorV(x, y1, y2, part, name, side, title = "") {
   const span = y2 - y1;
   const body = Math.min(52, Math.max(36, span * 0.34));
   const y = y1 + (span - body) / 2;
   const tx = side === "left" ? x - 16 : x + 16;
   const anchor = side === "left" ? "end" : "start";
   return `<g class="part" data-part="${part}">
+    <title>${title || name}</title>
     <line class="wire" x1="${x}" y1="${y1}" x2="${x}" y2="${y}" />
     <line class="wire" x1="${x}" y1="${y + body}" x2="${x}" y2="${y2}" />
     <rect x="${x - 10}" y="${y}" width="20" height="${body}" rx="1" />
@@ -892,8 +1014,13 @@ function updateSchematic(a) {
   setSvg("val-r2", fmtOhms(p.r2));
   setSvg("val-rs", fmtOhms(p.rs));
   setSvg("val-rf", fmtOhms(p.rf));
-  const rfPart = document.querySelector('#schematic [data-part="rf"]');
-  if (rfPart) rfPart.classList.toggle("is-open", !Number.isFinite(p.rf));
+  setSvg("val-rl", fmtOhms(p.rl));
+  setSvg("val-rx", fmtOhms(p.rx));
+  setSvg("val-rg", fmtOhms(p.rg));
+  for (const part of ["rf", "rl", "rg", "rx"]) {
+    const el = document.querySelector(`#schematic [data-part="${part}"]`);
+    if (el) el.classList.toggle("is-open", !Number.isFinite(p[part]));
+  }
 }
 function setSvg(id, value) {
   const el = document.getElementById(id);
