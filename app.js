@@ -1263,8 +1263,82 @@ function frame() {
   raf = requestAnimationFrame(frame);
 }
 
+function bindDrawer() {
+  const drawer = $("resistor-drawer");
+  const sheet = $("resistor-sheet");
+  const toggle = $("drawer-toggle");
+  let pinned = false;
+  let hover = false;
+  let pointerDown = false;
+
+  function syncDrawer() {
+    const active = document.activeElement;
+    const focusInside = Boolean(active && sheet.contains(active));
+    const open = pinned || hover || pointerDown || focusInside;
+    drawer.classList.toggle("is-open", open);
+    drawer.classList.toggle("is-pinned", pinned);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-pressed", String(pinned));
+    sheet.inert = !open;
+  }
+
+  function watchHover(el) {
+    el.addEventListener("pointerenter", () => {
+      hover = true;
+      syncDrawer();
+    });
+    el.addEventListener("pointerleave", (event) => {
+      const next = event.relatedTarget;
+      if (next instanceof Node && drawer.contains(next)) return;
+      hover = false;
+      syncDrawer();
+    });
+  }
+  watchHover(toggle);
+  watchHover(sheet);
+
+  drawer.addEventListener("pointerdown", () => { pointerDown = true; });
+  window.addEventListener("pointerup", () => {
+    pointerDown = false;
+    syncDrawer();
+  });
+  window.addEventListener("pointercancel", () => {
+    pointerDown = false;
+    syncDrawer();
+  });
+  toggle.addEventListener("click", () => {
+    pinned = !pinned;
+    syncDrawer();
+  });
+  sheet.addEventListener("focusin", syncDrawer);
+  sheet.addEventListener("focusout", () => { setTimeout(syncDrawer, 0); });
+  document.addEventListener("pointerdown", (event) => {
+    if (drawer.contains(event.target)) return;
+    if (!pinned && !drawer.classList.contains("is-open")) return;
+    pinned = false;
+    hover = false;
+    if (sheet.contains(document.activeElement)) document.activeElement.blur();
+    syncDrawer();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (!drawer.classList.contains("is-open") && !pinned) return;
+    pinned = false;
+    hover = false;
+    pointerDown = false;
+    if (sheet.contains(document.activeElement)) document.activeElement.blur();
+    syncDrawer();
+    toggle.focus();
+  });
+  document.querySelector(".skip").addEventListener("click", () => {
+    pinned = true;
+    syncDrawer();
+  });
+}
+
 function boot() {
   bindEvents();
+  bindDrawer();
   applyPreset("centered");
   render(true);
   if (!reduced) raf = requestAnimationFrame(frame);
