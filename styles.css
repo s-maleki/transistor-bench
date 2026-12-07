@@ -271,6 +271,8 @@ h2 {
   stroke-dasharray: 3 2;
 }
 .part.is-open text { fill: var(--color-text-muted); }
+.part .jumper { display: none; stroke: var(--color-text); stroke-width: 1.7; }
+.part.is-open .jumper { display: inline; }
 .wire { stroke: var(--color-text); stroke-width: 1.5; fill: none; }
 .node { fill: var(--color-text); }
 .ground line { stroke: var(--color-text); stroke-width: 1.5; }

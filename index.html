@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Common-emitter bench</title>
-  <meta name="description" content="Interactive common-emitter bench. Sweep bias resistors and a collector-to-base feedback resistor on NPN and PNP stages and watch the Q-point, load line, and collector waveform." />
+  <meta name="description" content="Interactive common-emitter bench. Sweep bias, a coupled collector load, and base resistors on NPN and PNP stages and watch the Q-point, load line, and collector waveform." />
   <meta property="og:title" content="Common-emitter bench" />
-  <meta property="og:description" content="Sweep Rb, Rc, Re, and collector-to-base Rf. See bias, load line, and the inverted collector wave for NPN and PNP." />
+  <meta property="og:description" content="Sweep Rb, Rc, Re, Rf, a coupled load RL, and two more base resistors. See bias, load line, and the inverted collector wave for NPN and PNP." />
   <meta property="og:type" content="website" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6.2' fill='none' stroke='%231c1914' stroke-width='1.2'/%3E%3Cpath d='M2.5 8h3.2M5.6 5.2 L8.2 3.2M5.6 10.8 L8.2 12.8' fill='none' stroke='%231c1914' stroke-width='1.2' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -57,6 +57,26 @@
           <p class="note" id="note-r2"></p>
         </div>
 
+        <div class="res" data-res="rx" id="wrap-rx">
+          <div class="res-top">
+            <label for="slider-rx">Series base <span class="desig">Rx</span></label>
+            <input id="field-rx" class="ohm" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Series base resistor" data-testid="input-rx" />
+          </div>
+          <input id="slider-rx" type="range" min="0" max="1000" step="1" data-testid="slider-rx" />
+          <div class="scale"><span>100 kΩ</span><span>open</span></div>
+          <p class="note" id="note-rx"></p>
+        </div>
+
+        <div class="res" data-res="rg" id="wrap-rg">
+          <div class="res-top">
+            <label for="slider-rg">Base to ground <span class="desig">Rg</span></label>
+            <input id="field-rg" class="ohm" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Base-to-ground resistor" data-testid="input-rg" />
+          </div>
+          <input id="slider-rg" type="range" min="0" max="1000" step="1" data-testid="slider-rg" />
+          <div class="scale"><span>470 Ω</span><span>open</span></div>
+          <p class="note" id="note-rg"></p>
+        </div>
+
         <div class="res" data-res="rc" id="wrap-rc">
           <div class="res-top">
             <label for="slider-rc">Collector <span class="desig">Rc</span></label>
@@ -65,6 +85,16 @@
           <input id="slider-rc" type="range" min="0" max="1000" step="1" data-testid="slider-rc" />
           <div class="scale"><span>100 Ω</span><span>47 kΩ</span></div>
           <p class="note" id="note-rc"></p>
+        </div>
+
+        <div class="res" data-res="rl" id="wrap-rl">
+          <div class="res-top">
+            <label for="slider-rl">Load <span class="desig">RL</span></label>
+            <input id="field-rl" class="ohm" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="External collector load" data-testid="input-rl" />
+          </div>
+          <input id="slider-rl" type="range" min="0" max="1000" step="1" data-testid="slider-rl" />
+          <div class="scale"><span>100 Ω</span><span>open</span></div>
+          <p class="note" id="note-rl"></p>
         </div>
 
         <div class="res" data-res="re" id="wrap-re">
@@ -99,7 +129,7 @@
   <header class="top">
     <div class="top-copy">
       <h1>Common-emitter bench</h1>
-      <p>Sweep the base, collector, emitter, and collector-to-base feedback resistors. The Q-point, load line, and collector wave follow, for NPN and PNP.</p>
+      <p>Sweep the bias resistors, a coupled collector load, and the base-lead resistors. The Q-point, load line, and collector wave follow, for NPN and PNP.</p>
     </div>
     <div class="top-controls">
       <fieldset>
@@ -220,7 +250,7 @@
   </main>
 
   <footer class="model">
-    <p>Silicon, 25 °C, Is = 10 fA, VT = 25.85 mV, constant β, no Early effect and no capacitance. Coupling and bypass capacitors are ideal at the displayed 1 kHz. The coupling capacitor holds the quiescent base voltage, so overdrive does not walk the bias point. Saturation clamps the device at 0.2 V, with VBE still set by the exponential of the clamped collector current. Rf, unless it is open, connects the collector to the base and is in both the bias and the 1 kHz path: it loads the collector and feeds part of the collector voltage back to the base. No external load: Rc is the load. Fixed bias is its own dual. Divider bias is not, unless R1 and R2 are swapped.</p>
+    <p>Silicon, 25 °C, Is = 10 fA, VT = 25.85 mV, constant β, no Early effect and no capacitance. Coupling and bypass capacitors are ideal at the displayed 1 kHz. The coupling capacitor holds the quiescent base voltage, so overdrive does not walk the bias point. Saturation clamps the device at 0.2 V, with VBE still set by the exponential of the clamped collector current. Rf, unless it is open, connects the collector to the base and is in both the bias and the 1 kHz path: it loads the collector and feeds part of the collector voltage back to the base. RL, unless it is open, is an external load on the collector through an ideal coupling capacitor, so the DC point does not move. The signal load is then Rc in parallel with RL. A smaller RL lowers the gain, shrinks the collector swing, and steepens the AC load line. Open RL leaves Rc as the load. Rx, unless it is open, is a series resistor in the base lead between the bias node and the base. Open Rx is a wire. A finite Rx carries base current, so it drops a DC voltage, and it divides the source signal with the resistance looking into the base. Rg, unless it is open, runs from that bias node to ground in both fixed and divider bias. It loads the bias network and the signal. Open Rg removes that path. Fixed bias is its own dual. Divider bias is not, unless R1 and R2 are swapped.</p>
   </footer>
   </div>
   </div>
